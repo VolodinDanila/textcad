@@ -13,6 +13,8 @@ export function createAdaptiveGrid(palette: GridPalette) {
         uSpacing: { value: 1 },
         uPreviousSpacing: { value: 1 },
         uBlend: { value: 1 },
+        uShowGrid: { value: 1 },
+        uShowAxes: { value: 1 },
         uGridColor: { value: new THREE.Color(palette.grid) },
         uXAxisColor: { value: new THREE.Color(palette.xAxis) },
         uYAxisColor: { value: new THREE.Color(palette.yAxis) },
@@ -42,6 +44,8 @@ export function createAdaptiveGrid(palette: GridPalette) {
             uniform float uSpacing;
             uniform float uPreviousSpacing;
             uniform float uBlend;
+            uniform float uShowGrid;
+            uniform float uShowAxes;
             uniform vec3 uGridColor;
             uniform vec3 uXAxisColor;
             uniform vec3 uYAxisColor;
@@ -61,10 +65,10 @@ export function createAdaptiveGrid(palette: GridPalette) {
             }
 
             void main() {
-                float alpha = mix(gridLevel(uPreviousSpacing), gridLevel(uSpacing), uBlend);
+                float alpha = mix(gridLevel(uPreviousSpacing), gridLevel(uSpacing), uBlend) * uShowGrid;
                 vec2 axisWidth = max(fwidth(vWorld.xy), vec2(0.000001));
-                float xAxis = 1.0 - smoothstep(0.0, axisWidth.y * 1.2, abs(vWorld.y));
-                float yAxis = 1.0 - smoothstep(0.0, axisWidth.x * 1.2, abs(vWorld.x));
+                float xAxis = (1.0 - smoothstep(0.0, axisWidth.y * 1.2, abs(vWorld.y))) * uShowAxes;
+                float yAxis = (1.0 - smoothstep(0.0, axisWidth.x * 1.2, abs(vWorld.x))) * uShowAxes;
                 vec3 color = mix(uGridColor, uXAxisColor, xAxis);
                 color = mix(color, uYAxisColor, yAxis);
                 alpha = max(alpha, max(xAxis, yAxis) * 0.8);
@@ -115,6 +119,12 @@ export function createAdaptiveGrid(palette: GridPalette) {
     let previousTime = 0
     return {
         group,
+        setVisibility(showGrid: boolean, showAxes: boolean) {
+            uniforms.uShowGrid.value = showGrid ? 1 : 0
+            uniforms.uShowAxes.value = showAxes ? 1 : 0
+            floor.visible = showGrid || showAxes
+            zAxis.visible = showAxes
+        },
         update(camera: THREE.PerspectiveCamera, target: THREE.Vector3, height: number, radius: number, time: number) {
             const metrics = gridViewMetrics(camera.position.distanceTo(target), camera.fov, height, radius)
             const next = gridSpacing(metrics.worldUnitsPerPixel, spacing)

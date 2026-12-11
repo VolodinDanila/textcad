@@ -5,8 +5,8 @@ import { textCadAiPlugin } from './server/textCadAiPlugin.ts'
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
-  const provider = ['agy', 'ollama', 'gemini', 'openai'].includes(env.AI_PROVIDER)
-    ? env.AI_PROVIDER as 'agy' | 'ollama' | 'gemini' | 'openai'
+  const provider = ['agy', 'ollama', 'gemini', 'openai', 'local'].includes(env.AI_PROVIDER)
+    ? env.AI_PROVIDER as 'agy' | 'ollama' | 'gemini' | 'openai' | 'local'
     : 'ollama'
   const agyEffort = ['low', 'medium', 'high', 'xhigh', 'max'].includes(env.AGY_EFFORT)
     ? env.AGY_EFFORT as 'low' | 'medium' | 'high' | 'xhigh' | 'max'
@@ -21,6 +21,7 @@ export default defineConfig(({ mode }) => {
       react(),
       textCadAiPlugin({
         provider,
+        localModelUrl: env.LOCAL_MODEL_URL || 'http://127.0.0.1:8765',
         agy: {
           command: env.AGY_COMMAND || 'agy',
           model: env.AGY_MODEL || undefined,

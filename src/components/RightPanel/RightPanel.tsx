@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
-import { requestAiEdit, type AiChatHistoryItem, type AiEditProposal } from '../../ai/client'
+import { getAssistantProviders, requestAiEdit, type AiChatHistoryItem, type AiEditProposal } from '../../ai/client'
+import type { AssistantBackend, AssistantProvidersStatus } from '../../ai/providers'
 import { buildLineDiff } from '../../ai/diff'
+import { plainCubeRequestError } from '../../ai/geometryChecks'
 import type { Diagnostic } from '../../dsl'
 import type { HistoryVersion } from '../../files/documentHistory'
 import HistoryPanel from './HistoryPanel'
@@ -23,7 +25,7 @@ type RightPanelProps = {
     onCheckpoint: () => Promise<boolean>
     onRestoreVersion: (version: HistoryVersion) => Promise<boolean>
     onSourceChange: (source: string, reason?: 'edit' | 'ai') => void
-    onValidateProposal: (source: string) => Promise<Diagnostic[]>
+    onValidateProposal: (source: string, request?: string) => Promise<Diagnostic[]>
     onClose: () => void
 }
 
@@ -34,12 +36,23 @@ type ChatMessage = AiChatHistoryItem & {
 
 type PendingProposal = AiEditProposal & {
     baseSource: string
+    request: string
 }
 
 const SOURCE_STATUS = {
     building: 'Пересчёт модели...',
     synced: 'Синхронизировано с моделью',
     error: 'Есть ошибки · показана последняя модель',
+} as const
+
+const LOCAL_MODEL_STATUS = {
+    offline: 'Локальная модель не подключена',
+    waiting_for_training: 'Обучение ещё не завершено',
+    training_failed: 'Обучение завершилось ошибкой',
+    ready: 'Готова к запуску',
+    loaded: 'Готова',
+    loading: 'Модель загружается…',
+    error: 'Ошибка локальной модели',
 } as const
 
 function RightPanel({
@@ -62,7 +75,12 @@ function RightPanel({
     const [prompt, setPrompt] = useState('')
     const [pendingProposal, setPendingProposal] = useState<PendingProposal | null>(null)
     const [isSending, setIsSending] = useState(false)
+    const [isApplying, setIsApplying] = useState(false)
     const [chatError, setChatError] = useState('')
+    const [backend, setBackend] = useState<AssistantBackend>('configured')
+    const [providers, setProviders] = useState<AssistantProvidersStatus | null>(null)
+    const [providerStatusFailed, setProviderStatusFailed] = useState(false)
+    const backendChosen = useRef(false)
     const editorRef = useRef<HTMLTextAreaElement>(null)
     const sourceRef = useRef(source)
     const nextMessageId = useRef(1)
@@ -70,6 +88,41 @@ function RightPanel({
     useEffect(() => {
         sourceRef.current = source
     }, [source])
+
+    useEffect(() => {
+        const controller = new AbortController()
+        let cancelled = false
+        let fetching = false
+        const refresh = async () => {
+            if (fetching) return
+            fetching = true
+            try {
+                const status = await getAssistantProviders(controller.signal)
+                if (!cancelled) {
+                    setProviders(status)
+                    setProviderStatusFailed(false)
+                    if (!backendChosen.current || status.configuredProvider === 'local') setBackend(status.defaultBackend)
+                }
+            } catch {
+                if (!cancelled) setProviderStatusFailed(true)
+            } finally { fetching = false }
+        }
+        void refresh()
+        const timer = window.setInterval(() => { void refresh() }, 5000)
+        return () => { cancelled = true; controller.abort(); window.clearInterval(timer) }
+    }, [])
+
+    const localMode = backend === 'local' || providers?.configuredProvider === 'local'
+    const localAvailable = !providerStatusFailed && providers?.local.available === true
+    const localStatus = providerStatusFailed ? LOCAL_MODEL_STATUS.offline
+        : providers ? LOCAL_MODEL_STATUS[providers.local.state] : 'Проверка подключения…'
+
+    const changeBackend = (value: AssistantBackend) => {
+        backendChosen.current = true
+        setBackend(value)
+        setPendingProposal(null)
+        setChatError('')
+    }
 
     const proposalDiff = useMemo(() => (
         pendingProposal
@@ -99,7 +152,9 @@ function RightPanel({
 
     const sendMessage = async () => {
         const message = prompt.trim()
-        if (!message || isSending) return
+        if (!message || isSending || isApplying || (localMode && !localAvailable)) return
+        const requestError = plainCubeRequestError(message)
+        if (requestError) { setChatError(requestError); return }
 
         const baseSource = sourceRef.current
         const history = messages.map(({ role, text }) => ({ role, text }))
@@ -111,21 +166,20 @@ function RightPanel({
 
         try {
             const proposal = await requestAiEdit({
+                backend,
                 message,
                 source: baseSource,
                 diagnostics,
                 history,
                 language: locale,
             })
-            addMessage('assistant', proposal.message)
-
-            if (!proposal.changed) return
+            if (!proposal.changed) { addMessage('assistant', proposal.message); return }
             if (sourceRef.current !== baseSource) {
                 setChatError('Документ изменился, пока ИИ отвечал. Отправьте запрос ещё раз.')
                 return
             }
 
-            const proposalDiagnostics = await onValidateProposal(proposal.source)
+            const proposalDiagnostics = await onValidateProposal(proposal.source, message)
             if (proposalDiagnostics.length > 0) {
                 const first = proposalDiagnostics[0]
                 setChatError(
@@ -134,7 +188,8 @@ function RightPanel({
                 return
             }
 
-            setPendingProposal({ ...proposal, baseSource })
+            addMessage('assistant', proposal.message)
+            setPendingProposal({ ...proposal, baseSource, request: message })
         } catch (error) {
             setChatError(error instanceof Error ? error.message : 'ИИ-помощник сейчас недоступен.')
         } finally {
@@ -154,18 +209,36 @@ function RightPanel({
         }
     }
 
-    const applyProposal = () => {
-        if (!pendingProposal) return
+    const applyProposal = async () => {
+        if (!pendingProposal || isApplying || isSending) return
         if (sourceRef.current !== pendingProposal.baseSource) {
             setPendingProposal(null)
             setChatError('Документ уже изменился. Попросите ИИ подготовить предложение заново.')
             return
         }
 
-        onSourceChange(pendingProposal.source, 'ai')
-        setPendingProposal(null)
-        setChatError('')
-        addMessage('assistant', 'Изменения применены к Source. Сохраните файл, когда будете готовы.', true)
+        setIsApplying(true)
+        try {
+            const originalRequest = pendingProposal.request ?? [...messages].reverse().find((m) => m.role === 'user')?.text ?? ''
+            const checked = await onValidateProposal(pendingProposal.source, originalRequest)
+            if (checked.length) {
+                const first = checked[0]
+                setPendingProposal(null)
+                setChatError(`Предложение не прошло проверку: ${first.code} · ${first.sourceSpan.start.line}:${first.sourceSpan.start.column} · ${first.message}`)
+                return
+            }
+            if (sourceRef.current !== pendingProposal.baseSource) {
+                setPendingProposal(null)
+                setChatError('Документ уже изменился. Попросите ИИ подготовить предложение заново.')
+                return
+            }
+            onSourceChange(pendingProposal.source, 'ai')
+            setPendingProposal(null)
+            setChatError('')
+            addMessage('assistant', 'Изменения применены к Source. Сохраните файл, когда будете готовы.', true)
+        } catch (error) {
+            setChatError(error instanceof Error ? error.message : 'Не удалось проверить предложение ИИ.')
+        } finally { setIsApplying(false) }
     }
 
     const rejectProposal = () => {
@@ -175,10 +248,10 @@ function RightPanel({
     }
 
     const displayedState = activeTab === 'chat'
-        ? (isSending ? 'building' : chatError ? 'error' : 'synced')
+        ? (isSending || isApplying ? 'building' : chatError ? 'error' : localMode && !localAvailable ? 'building' : 'synced')
         : sourceState
     const displayedStatus = activeTab === 'chat'
-        ? (isSending ? 'ИИ готовит предложение...' : chatError ? 'Нужна проверка' : 'ИИ-помощник готов')
+        ? (isApplying ? 'Проверка геометрии…' : isSending ? 'ИИ готовит предложение...' : chatError ? 'Нужна проверка' : localMode ? localStatus : 'ИИ-помощник готов')
         : SOURCE_STATUS[sourceState]
     const validationPrefix = 'Предложение не прошло проверку: '
     const displayedChatError = chatError.startsWith(validationPrefix)
@@ -279,13 +352,29 @@ function RightPanel({
                     role="tabpanel"
                     aria-label={t('Chat')}
                 >
+                    <div className="right-panel__model-selector">
+                        <label>
+                            <span>{t('ИИ-помощник')}</span>
+                            <select aria-label={t('Выбор ИИ-помощника')} value={backend} disabled={isSending || isApplying}
+                                onChange={(event) => changeBackend(event.target.value as AssistantBackend)}>
+                                {providers?.configuredProvider !== 'local' && <option value="configured">{t('Основной помощник')}</option>}
+                                <option value="local">{t('Локальная TextCAD')}</option>
+                            </select>
+                        </label>
+                        {localMode && <>
+                            <span className="right-panel__model-status" role="status" data-ready={localAvailable}>{t(localStatus)}</span>
+                            <span className="right-panel__model-hint">{t('Опишите всю деталь с размерами. Модель предложит новый вариант вместо текущего.')}</span>
+                        </>}
+                    </div>
                     <div className="right-panel__chat-messages" aria-live="polite">
                         {messages.length === 0 && (
                             <div className="right-panel__empty">
                                 <span className="right-panel__empty-icon" aria-hidden="true">✦</span>
                                 <strong>{t('brand')} · {t('Помощник')}</strong>
                                 <span>
-                                    {t('Опишите изменение в {name}. ИИ предложит новый Source, но применит его только после вашей проверки.', { name: documentName })}
+                                    {localMode
+                                        ? t('Опишите всю деталь с размерами. Модель предложит новый вариант вместо текущего.')
+                                        : t('Опишите изменение в {name}. ИИ предложит новый Source, но применит его только после вашей проверки.', { name: documentName })}
                                 </span>
                             </div>
                         )}
@@ -320,7 +409,7 @@ function RightPanel({
                     {pendingProposal && (
                         <section className="right-panel__proposal" aria-label={t('Предложение ИИ')}>
                             <div className="right-panel__proposal-header">
-                                <strong>{t('Проверенное изменение')}</strong>
+                                <strong>{t('Геометрия построена')}</strong>
                                 <span>{t('Source ещё не изменён')}</span>
                             </div>
                             <div className="right-panel__diff" aria-label={t('Сравнение исходного кода')}>
@@ -338,8 +427,8 @@ function RightPanel({
                                 ))}
                             </div>
                             <div className="right-panel__proposal-actions">
-                                <button type="button" onClick={rejectProposal}>{t('Отклонить')}</button>
-                                <button type="button" data-primary onClick={applyProposal}>{t('Применить')}</button>
+                                <button type="button" disabled={isApplying} onClick={rejectProposal}>{t('Отклонить')}</button>
+                                <button type="button" data-primary disabled={isApplying} onClick={() => { void applyProposal() }}>{t('Применить')}</button>
                             </div>
                         </section>
                     )}
@@ -349,14 +438,14 @@ function RightPanel({
                             value={prompt}
                             rows={3}
                             aria-label={t('Сообщение ИИ-помощнику')}
-                            placeholder={t('Например: сделай корпус выше на 5 мм')}
-                            disabled={isSending}
+                            placeholder={localMode ? t('Например: пластина 60×40 мм, толщина 5 мм') : t('Например: сделай корпус выше на 5 мм')}
+                            disabled={isSending || isApplying}
                             onChange={(event) => setPrompt(event.target.value)}
                             onKeyDown={handleComposerKeyDown}
                         />
                         <div className="right-panel__composer-footer">
                             <span>{t('Enter — отправить · Shift+Enter — строка')}</span>
-                            <button type="submit" disabled={isSending || prompt.trim().length === 0}>
+                            <button type="submit" disabled={isSending || isApplying || prompt.trim().length === 0 || (localMode && !localAvailable)}>
                                 {t('Отправить')}
                             </button>
                         </div>

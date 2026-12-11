@@ -1,0 +1,27 @@
+[textcad version=1 default-length=mm default-angle=deg]
+
+[param shurikenThickness 3mm]
+
+[let shurikenProfile
+  [sketch plane=XY
+    [profile role=outer
+      [line start=[0mm 40mm] end=[10mm 10mm]]
+      [line start=[10mm 10mm] end=[40mm 0mm]]
+      [line start=[40mm 0mm] end=[10mm -10mm]]
+      [line start=[10mm -10mm] end=[0mm -40mm]]
+      [line start=[0mm -40mm] end=[-10mm -10mm]]
+      [line start=[-10mm -10mm] end=[-40mm 0mm]]
+      [line start=[-40mm 0mm] end=[-10mm 10mm]]
+      [line start=[-10mm 10mm] end=[0mm 40mm]]
+    ]
+    [profile role=hole
+      [circle center=[0mm 0mm] radius=4mm]
+    ]
+  ]
+]
+
+[let shurikenBody
+  [extrude shurikenProfile length=shurikenThickness]
+]
+
+[root shurikenBody label="Ninja Shuriken"]

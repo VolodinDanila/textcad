@@ -1,0 +1,63 @@
+; Demonstration inspired by the reference photo; dimensions are illustrative.
+; A solid rotor: no internal ventilation channels, fillets or manufacturing tolerances.
+[textcad version=1 default-length=mm default-angle=deg]
+
+[param outerRadius 150mm]
+[param boreRadius 35mm]
+[param boltCount 5]
+[param drillCount 12]
+
+; Radial section in XZ: local X is radius, local Y is world Z.
+; Revolve around the WORLD Z axis to make the stepped rotor and hub in one operation.
+[let radialSection [sketch plane=XZ
+  [profile
+    [line start=[boreRadius 25mm] end=[70mm 25mm]]
+    [line start=[70mm 25mm] end=[70mm 0mm]]
+    [line start=[70mm 0mm] end=[outerRadius 0mm]]
+    [line start=[outerRadius 0mm] end=[outerRadius 20mm]]
+    [line start=[outerRadius 20mm] end=[85mm 20mm]]
+    [line start=[85mm 20mm] end=[85mm 35mm]]
+    [line start=[85mm 35mm] end=[boreRadius 35mm]]
+    [line start=[boreRadius 35mm] end=[boreRadius 25mm]]
+  ]
+]]
+[let rotor [revolve radialSection axis=Z angle=360deg]]
+
+; Five bolt holes on a 112mm pitch circle, through the raised hub.
+[let boltProfile [sketch plane=XY origin=[0mm 0mm 24mm]
+  [profile [circle center=[56mm 0mm] radius=6.5mm]]
+]]
+[let boltTool [extrude boltProfile length=12mm]]
+[let boltTools [pattern-circular boltTool count=boltCount axis=Z]]
+[let mountedRotor [cut rotor boltTools]]
+
+; Three staggered rows of 12 drilled holes, through the friction ring.
+[let innerDrill [sketch plane=XY origin=[0mm 0mm -1mm]
+  [profile [circle center=[102mm 0mm] radius=2.5mm]]
+]]
+[let middleDrill [sketch plane=XY origin=[0mm 0mm -1mm]
+  [profile [circle center=[120mm 0mm] radius=2.5mm]]
+]]
+[let outerDrill [sketch plane=XY origin=[0mm 0mm -1mm]
+  [profile [circle center=[138mm 0mm] radius=2.5mm]]
+]]
+[let innerTools [pattern-circular [extrude innerDrill length=22mm]
+  count=drillCount axis=Z start-angle=22deg]]
+[let middleTools [pattern-circular [extrude middleDrill length=22mm]
+  count=drillCount axis=Z start-angle=27deg]]
+[let outerTools [pattern-circular [extrude outerDrill length=22mm]
+  count=drillCount axis=Z start-angle=32deg]]
+[let drilledRotor [cut mountedRotor innerTools middleTools outerTools]]
+
+; Four curved, shallow grooves on the top face, 1.5mm deep.
+[let grooveProfile [sketch plane=XY origin=[0mm 0mm 18.5mm]
+  [profile
+    [arc start=[94mm 16mm] middle=[119mm 27mm] end=[146mm 20mm]]
+    [line start=[146mm 20mm] end=[146mm 23mm]]
+    [arc start=[146mm 23mm] middle=[119mm 30mm] end=[94mm 19mm]]
+    [line start=[94mm 19mm] end=[94mm 16mm]]
+  ]
+]]
+[let grooveTools [pattern-circular [extrude grooveProfile length=3mm] count=4 axis=Z]]
+[let finishedRotor [cut drilledRotor grooveTools]]
+[root finishedRotor label="Drilled and slotted brake disc — demonstration"]

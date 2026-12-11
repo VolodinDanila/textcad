@@ -1,5 +1,6 @@
 import type { Diagnostic } from '../dsl/index.ts'
 import { localizeText, type Locale } from '../i18n/messages.ts'
+import type { AssistantBackend, AssistantProvidersStatus } from './providers.ts'
 
 export type AiChatHistoryItem = {
     role: 'user' | 'assistant'
@@ -13,6 +14,7 @@ export type AiEditProposal = {
 }
 
 type RequestAiEditOptions = {
+    backend?: AssistantBackend
     message: string
     source: string
     diagnostics: Diagnostic[]
@@ -27,6 +29,7 @@ function formatDiagnostic(diagnostic: Diagnostic) {
 }
 
 export async function requestAiEdit({
+    backend = 'configured',
     message,
     source,
     diagnostics,
@@ -38,6 +41,7 @@ export async function requestAiEdit({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+            backend,
             message,
             source,
             diagnostics: diagnostics.map(formatDiagnostic),
@@ -64,4 +68,19 @@ export async function requestAiEdit({
         source: body.source,
         changed: body.changed,
     }
+}
+
+export async function getAssistantProviders(signal?: AbortSignal): Promise<AssistantProvidersStatus> {
+    const response = await fetch('/api/assistant/providers', {
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(4000)]) : AbortSignal.timeout(4000),
+    })
+    if (!response.ok) throw new Error('Assistant status unavailable')
+    const body = await response.json() as AssistantProvidersStatus
+    if (!['configured', 'local'].includes(body.defaultBackend)
+        || typeof body.configuredProvider !== 'string'
+        || !body.local || typeof body.local.available !== 'boolean'
+        || !['offline', 'waiting_for_training', 'training_failed', 'ready', 'loaded', 'loading', 'error'].includes(body.local.state)) {
+        throw new Error('Invalid assistant status')
+    }
+    return body
 }

@@ -1,0 +1,13 @@
+{
+  "python": "C:/path/to/qlora-env/Scripts/python.exe",
+  "base_model": "C:/path/to/models/Qwen2.5-Coder-0.5B-Instruct",
+  "training_directory": "C:/path/to/TextCAD_model_v0",
+  "training_dataset": "C:/path/to/TextCAD_local_pilot_v1/train.jsonl",
+  "cache_directory": "C:/path/to/huggingface_cache",
+  "model_id": "Qwen/Qwen2.5-Coder-0.5B-Instruct",
+  "model_revision": "ea3f2471cf1b1f0db85067f1ef93848e38e88c25",
+  "host": "127.0.0.1",
+  "port": 8765,
+  "max_input_tokens": 1024,
+  "max_new_tokens": 1536
+}

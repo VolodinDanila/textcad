@@ -1,0 +1,65 @@
+[textcad version=1 default-length=mm default-angle=deg]
+
+; Быстроходный вал-шестерня
+; Ступени:
+; 1: D=45mm (R=22.5mm), L=110mm (Z: 0..110)
+; 2: D=50mm (R=25mm),   L=30mm  (Z: 110..140)
+; 3: D=60mm (R=30mm),   L=5mm   (Z: 140..145)
+; Шестерня: D=70mm (R=35mm), L=30mm (Z: 145..175), z=30 зубьев
+; 4: D=60mm (R=30mm),   L=5mm   (Z: 175..180)
+; 5: D=50mm (R=25mm),   L=20mm  (Z: 180..200)
+
+[let shaftSection
+  [sketch plane=XZ
+    [profile role=outer
+      [polyline closed=true
+        [0mm 0mm]
+        [22.5mm 0mm]
+        [22.5mm 110mm]
+        [25mm 110mm]
+        [25mm 140mm]
+        [30mm 140mm]
+        [30mm 145mm]
+        [35mm 145mm]
+        [35mm 175mm]
+        [30mm 175mm]
+        [30mm 180mm]
+        [25mm 180mm]
+        [25mm 200mm]
+        [0mm 200mm]
+      ]
+    ]
+  ]
+]
+
+[let blankShaft
+  [revolve shaftSection axis=Z angle=360deg]
+]
+
+; Профиль впадины зуба шестерни (глубина ~4.5mm при модуле m≈2.18, на радиусе от 30.5mm до 36mm)
+[let toothSlotProfile
+  [sketch plane=XY origin=[0mm 0mm 145mm]
+    [profile role=outer
+      [polygon
+        [30.5mm -1.2mm]
+        [36mm -2.5mm]
+        [36mm 2.5mm]
+        [30.5mm 1.2mm]
+      ]
+    ]
+  ]
+]
+
+[let toothSlotTool
+  [extrude toothSlotProfile length=30mm]
+]
+
+[let gearCutter
+  [pattern-circular toothSlotTool count=30 axis=Z]
+]
+
+[let pinionShaft
+  [cut blankShaft gearCutter]
+]
+
+[root pinionShaft label="Быстроходный вал-шестерня"]

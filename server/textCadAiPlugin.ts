@@ -4,6 +4,8 @@ import type { Plugin } from 'vite'
 import { analyzeTextCad } from '../src/dsl/semantic.ts'
 import { parseTextCad } from '../src/dsl/parser.ts'
 import { localizeText, type Locale } from '../src/i18n/messages.ts'
+import { DEFAULT_LOCAL_MODEL_URL, getLocalModelStatus, LocalModelError, requestLocalModelSource } from './localModelAdapter.ts'
+import type { AssistantBackend } from '../src/ai/providers.ts'
 import {
     AgyAdapterError,
     requestAgyStructuredOutput,
@@ -11,7 +13,8 @@ import {
 } from './agyAdapter.ts'
 
 type TextCadAiPluginOptions = {
-    provider: 'agy' | 'ollama' | 'gemini' | 'openai'
+    provider: 'agy' | 'ollama' | 'gemini' | 'openai' | 'local'
+    localModelUrl?: string
     agy: AgyAdapterOptions
     ollamaUrl: string
     ollamaModel: string
@@ -27,6 +30,7 @@ type ChatHistoryItem = {
 }
 
 type AssistantRequest = {
+    backend: AssistantBackend
     language: Locale
     message: string
     source: string
@@ -122,6 +126,7 @@ const EDIT_SCHEMA = {
 function sendJson(response: ServerResponse, status: number, body: unknown) {
     response.statusCode = status
     response.setHeader('Content-Type', 'application/json; charset=utf-8')
+    response.setHeader('Cache-Control', 'no-store')
     response.end(JSON.stringify(body))
 }
 
@@ -147,6 +152,9 @@ function parseRequest(value: unknown): AssistantRequest {
     }
 
     const body = value as Partial<AssistantRequest>
+    if (body.backend !== undefined && body.backend !== 'configured' && body.backend !== 'local') {
+        throw new Error('Неизвестный режим ИИ-помощника.')
+    }
     if (typeof body.message !== 'string' || body.message.trim().length === 0) {
         throw new Error('Message is required.')
     }
@@ -169,6 +177,7 @@ function parseRequest(value: unknown): AssistantRequest {
         : []
 
     return {
+        backend: body.backend ?? 'configured',
         language: body.language === 'en' ? 'en' : 'ru',
         message: body.message.trim(),
         source: body.source,
@@ -243,18 +252,26 @@ function parseAssistantEdit(text: string, currentSource: string): AssistantEdit 
     return parseAssistantEditValue(JSON.parse(text) as unknown, currentSource)
 }
 
-function validateAssistantDsl(edit: AssistantEdit): AssistantEdit {
+function validateAssistantDsl(edit: AssistantEdit, requireSolidRoot = false): AssistantEdit {
     if (!edit.changed) return edit
 
     const parsed = parseTextCad(edit.source, { revisionId: 0 })
+    const analyzed = parsed.diagnostics.length === 0
+        ? analyzeTextCad(parsed.document, { revisionId: 0 }) : undefined
     const diagnostic = parsed.diagnostics[0]
-        ?? analyzeTextCad(parsed.document, { revisionId: 0 }).diagnostics[0]
+        ?? analyzed?.diagnostics[0]
     if (diagnostic) {
         const { line, column } = diagnostic.sourceSpan.start
         throw new Error(
             `Предложение ИИ не прошло проверку DSL: ${diagnostic.code} `
             + `(${line}:${column}) ${diagnostic.message}`,
         )
+    }
+
+    if (requireSolidRoot && (!analyzed?.program.roots.length || analyzed.program.roots.some((root) => (
+        analyzed.program.bindings.find((binding) => binding.name === root.reference)?.valueType !== 'solid'
+    )))) {
+        throw new LocalModelError('Локальная модель вернула некорректный код TextCAD.', 502)
     }
 
     return edit
@@ -507,6 +524,18 @@ function createRequestHandler(options: TextCadAiPluginOptions) {
         next: () => void,
     ) => {
         const path = request.url?.split('?')[0]
+        if (path === '/api/assistant/providers') {
+            if (request.method !== 'GET') {
+                sendJson(response, 405, { error: 'Method not allowed.' })
+                return
+            }
+            sendJson(response, 200, {
+                defaultBackend: options.provider === 'local' ? 'local' : 'configured',
+                configuredProvider: options.provider,
+                local: await getLocalModelStatus(options.localModelUrl ?? DEFAULT_LOCAL_MODEL_URL),
+            })
+            return
+        }
         if (path !== '/api/assistant') {
             next()
             return
@@ -521,17 +550,29 @@ function createRequestHandler(options: TextCadAiPluginOptions) {
         try {
             const body = parseRequest(await readJsonBody(request))
             language = body.language
-            const edit = options.provider === 'agy'
+            const provider = body.backend === 'local' ? 'local' : options.provider
+            const localSource = provider === 'local'
+                ? await requestLocalModelSource(body.message, options.localModelUrl ?? DEFAULT_LOCAL_MODEL_URL)
+                : undefined
+            const edit = localSource !== undefined
+                ? {
+                    message: localizeText('Локальная модель подготовила новый вариант детали. Проверьте изменения перед применением.', language),
+                    source: localSource,
+                    changed: localSource !== body.source,
+                }
+                : provider === 'agy'
                 ? await requestAgyEdit(body, options.agy)
-                : options.provider === 'ollama'
+                : provider === 'ollama'
                     ? await requestOllamaEdit(body, options.ollamaUrl, options.ollamaModel)
-                    : options.provider === 'gemini'
+                    : provider === 'gemini'
                         ? await requestGeminiEdit(body, options.geminiApiKey, options.geminiModel)
                         : await requestOpenAiEdit(body, options.openAiApiKey, options.openAiModel)
-            sendJson(response, 200, validateAssistantDsl(edit))
+            sendJson(response, 200, validateAssistantDsl(edit, provider === 'local'))
         } catch (error) {
             const message = error instanceof Error ? error.message : 'Assistant request failed.'
-            const status = error instanceof AgyAdapterError
+            const status = error instanceof LocalModelError
+                ? error.status
+                : error instanceof AgyAdapterError
                 ? error.kind === 'timeout' ? 504 : 503
                 : message.includes('_API_KEY') || message.includes('Ollama') ? 503 : 400
             sendJson(response, status, { error: localizeText(message, language) })

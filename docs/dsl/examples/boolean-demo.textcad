@@ -1,0 +1,25 @@
+; A base and a raised boss are fused, then drilled through both.
+; Only the finished result is published. Intermediate bodies remain reusable.
+[textcad version=1 default-length=mm default-angle=deg]
+
+[param baseHeight 8mm]
+[let baseProfile [sketch plane=XY
+  [profile
+    [line start=[-20mm -15mm] end=[20mm -15mm]]
+    [line start=[20mm -15mm] end=[20mm 15mm]]
+    [line start=[20mm 15mm] end=[-20mm 15mm]]
+    [line start=[-20mm 15mm] end=[-20mm -15mm]]
+  ]
+]]
+[let bossProfile [sketch plane=XY origin=[0mm 0mm baseHeight]
+  [profile [circle center=[0mm 0mm] radius=9mm]]
+]]
+[let holeProfile [sketch plane=XY
+  [profile [circle center=[0mm 0mm] radius=3mm]]
+]]
+
+[let base [extrude baseProfile length=baseHeight]]
+[let boss [extrude bossProfile length=12mm]]
+[let joined [union base boss]]
+[let drilled [cut joined [extrude holeProfile length=20mm]]]
+[root drilled label="Drilled base and boss"]

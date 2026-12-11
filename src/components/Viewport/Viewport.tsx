@@ -9,6 +9,7 @@ import { localizeStatus } from '../../i18n/diagnostics'
 import type { CadMesh } from '../../cad/meshCadModel'
 import { createSelectionGesture, meshTarget, sameTarget, selectionRanges, type ModelBodyInfo, type ModelTarget } from '../../cad/modelSelection'
 import { createModelHighlight } from './modelHighlight'
+import WireframeIcon from '../WireframeIcon'
 import './Viewport.css'
 
 export type ViewportStatus = {
@@ -20,6 +21,10 @@ type ViewportProps = {
     mesh: CadMesh | null
     status: ViewportStatus
     theme: 'dark' | 'light'
+    showGrid: boolean
+    showAxes: boolean
+    showTriangulation: boolean
+    onToggleTriangulation: () => void
     bodies: ModelBodyInfo[]
     selection: ModelTarget | null
     hovered: ModelTarget | null
@@ -33,11 +38,16 @@ type CursorPosition = {
     z: number
 }
 
-function Viewport({ mesh, status, theme, bodies, selection, hovered, onSelect, onHover }: ViewportProps) {
+function Viewport({ mesh, status, theme, showGrid, showAxes, showTriangulation, onToggleTriangulation, bodies, selection, hovered, onSelect, onHover }: ViewportProps) {
     const { locale, t, number } = useLocale()
     const containerRef = useRef<HTMLDivElement>(null)
     const sceneRef = useRef<THREE.Scene | null>(null)
+    const gridRef = useRef<ReturnType<typeof createAdaptiveGrid> | null>(null)
     const modelRef = useRef<THREE.Mesh | null>(null)
+    const triangulationRef = useRef<{
+        overlay: THREE.Mesh
+        surface: THREE.MeshStandardMaterial
+    } | null>(null)
     const renderedMeshRef = useRef<CadMesh | null>(null)
     const highlightsRef = useRef<{
         selected: ReturnType<typeof createModelHighlight>
@@ -107,6 +117,7 @@ function Viewport({ mesh, status, theme, bodies, selection, hovered, onSelect, o
         container.appendChild(renderer.domElement)
 
         const grid = createAdaptiveGrid(palette)
+        gridRef.current = grid
         scene.add(grid.group)
 
         const ambientLight = new THREE.AmbientLight(
@@ -259,6 +270,7 @@ function Viewport({ mesh, status, theme, bodies, selection, hovered, onSelect, o
             controls.dispose()
 
             grid.dispose()
+            gridRef.current = null
 
             renderer.dispose()
 
@@ -269,6 +281,10 @@ function Viewport({ mesh, status, theme, bodies, selection, hovered, onSelect, o
             renderer.domElement.remove()
         }
     }, [theme])
+
+    useEffect(() => {
+        gridRef.current?.setVisibility(showGrid, showAxes)
+    }, [showGrid, showAxes, theme])
 
     useEffect(() => {
         const scene = sceneRef.current
@@ -316,6 +332,23 @@ function Viewport({ mesh, status, theme, bodies, selection, hovered, onSelect, o
             material,
         )
 
+        // Draw the existing triangle indices; no CAD rebuild or second tessellation.
+        const triangulationMaterial = new THREE.MeshBasicMaterial({
+            color: theme === 'light' ? 0x4f356b : 0x3c2554,
+            wireframe: true,
+            transparent: true,
+            opacity: 0.65,
+            depthWrite: false,
+        })
+        const triangulation = new THREE.Mesh(geometry, triangulationMaterial)
+        triangulation.visible = false
+        triangulation.renderOrder = 3
+        model.add(triangulation)
+        triangulationRef.current = { overlay: triangulation, surface: material }
+        // Push only the filled surface back to keep coplanar triangle edges clear.
+        material.polygonOffsetFactor = 1
+        material.polygonOffsetUnits = 1
+
         modelRef.current = model
         renderedMeshRef.current = mesh
 
@@ -357,14 +390,23 @@ function Viewport({ mesh, status, theme, bodies, selection, hovered, onSelect, o
             highlights.hovered.dispose()
             geometry.dispose()
             material.dispose()
+            triangulationMaterial.dispose()
 
             if (modelRef.current === model) {
                 modelRef.current = null
+                triangulationRef.current = null
                 renderedMeshRef.current = null
                 highlightsRef.current = null
             }
         }
     }, [mesh, theme])
+
+    useEffect(() => {
+        const triangulation = triangulationRef.current
+        if (!triangulation) return
+        triangulation.overlay.visible = showTriangulation
+        triangulation.surface.polygonOffset = showTriangulation
+    }, [mesh, theme, showTriangulation])
 
     useEffect(() => {
         const highlights = highlightsRef.current
@@ -393,6 +435,16 @@ function Viewport({ mesh, status, theme, bodies, selection, hovered, onSelect, o
                 onKeyDown={(event) => {
                     if (event.key === 'Escape') { event.preventDefault(); onSelect(null); onHover(null) }
                 }} />
+            <div className="viewport__display-controls">
+                <button type="button" className="viewport__triangulation-toggle"
+                    aria-label={t('Сетка модели')}
+                    aria-pressed={showTriangulation}
+                    disabled={!mesh || mesh.triangles.length === 0}
+                    title={t(showTriangulation ? 'Скрыть сетку модели' : 'Показать сетку модели')}
+                    onClick={onToggleTriangulation}>
+                    <WireframeIcon />
+                </button>
+            </div>
             {hovered?.faceIndex !== undefined && !sameTarget(selection, hovered) && (
                 <div className="viewport__hover-label">{targetLabel(hovered)}</div>
             )}
@@ -408,7 +460,7 @@ function Viewport({ mesh, status, theme, bodies, selection, hovered, onSelect, o
                         onClick={() => { onSelect(null); onHover(null) }}>×</button>
                 </div>
             )}
-            {gridStep !== null && (
+            {showGrid && gridStep !== null && (
                 <div className="viewport__grid-scale" aria-label={t('Шаг сетки')}
                     title={t('Мелкая ячейка: {minor} мм; крупная: {major} мм', { minor: formatGridSpacing(gridStep, locale), major: formatGridSpacing(gridStep * 5, locale) })}>
                     {t('Сетка')} <strong>{formatGridSpacing(gridStep, locale)} {t('мм')}</strong>

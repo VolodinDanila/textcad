@@ -1,0 +1,54 @@
+[textcad version=1 default-length=mm default-angle=deg]
+
+[param bodyHeight 10mm]
+[param cylinderRadius 60mm]
+
+[let baseProfile
+  [sketch plane=XY
+    [profile role=outer
+      [circle center=[0mm 0mm] radius=cylinderRadius]
+    ]
+  ]
+]
+
+[let body
+  [extrude baseProfile length=bodyHeight]
+]
+
+; Профиль одного зуба, сопряженного с цилиндром радиусом 60 мм
+[let toothProfile
+  [sketch plane=XY
+    [profile role=outer
+      [polygon
+        [59.5mm -1mm]
+        [62.2mm -0.6mm]
+        [62.2mm 0.6mm]
+        [59.5mm 1mm]
+      ]
+    ]
+  ]
+]
+
+[let rawTooth
+  [extrude toothProfile length=bodyHeight]
+]
+
+; Скругление рёбер зуба, направленных по высоте (вдоль оси Z)
+[let roundedTooth
+  [fillet rawTooth edges=[edges rawTooth type=line axis=Z] radius=0.2mm]
+]
+
+[let teethPattern
+  [pattern-circular roundedTooth count=120 axis=Z]
+]
+
+[let rawGear
+  [union body teethPattern]
+]
+
+; Скругление рёбер сопряжения между зубьями и телом шестерни, направленных вдоль оси Z
+[let gear
+  [fillet rawGear edges=[edges rawGear type=line axis=Z near=[0mm 0mm 5mm] within=60.2mm] radius=0.2mm]
+]
+
+[root gear label="Gear"]

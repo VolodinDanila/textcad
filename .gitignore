@@ -14,6 +14,9 @@ dist-ssr
 .env
 .env.*
 !.env.example
+local-model.json
+.local-model-cache/
+__pycache__/
 
 # Editor directories and files
 .vscode/*

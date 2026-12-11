@@ -1,0 +1,17 @@
+[textcad version=1 default-length=mm default-angle=deg]
+
+[param bodyHeight 10mm]
+
+[let baseProfile
+  [sketch plane=XY
+    [profile role=outer
+      [circle center=[0mm 0mm] radius=20mm]
+    ]
+  ]
+]
+
+[let body
+  [extrude baseProfile length=bodyHeight]
+]
+
+[root body label="Body"]

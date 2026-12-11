@@ -24,6 +24,7 @@ import {
 import { documentHistory, type HistoryVersion } from './files/documentHistory'
 import { useDocumentHistory } from './files/useDocumentHistory'
 import { useLocale } from './i18n/localeContext'
+import { checkRequestedGeometry } from './ai/geometryChecks'
 import starSource from '../docs/dsl/examples/star.textcad?raw'
 import './App.css'
 
@@ -131,6 +132,9 @@ function disposeSolids(result: EvaluationResult) {
 function App() {
     const { locale, t } = useLocale()
     const [mesh, setMesh] = useState<MeshData | null>(null)
+    const [showTriangulation, setShowTriangulation] = useState(false)
+    const [showGrid, setShowGrid] = useState(true)
+    const [showAxes, setShowAxes] = useState(true)
     const [selection, setSelection] = useState<ModelTarget | null>(null)
     const [hovered, setHovered] = useState<ModelTarget | null>(null)
     const [collapsedNodes, setCollapsedNodes] = useState<Set<string>>(() => new Set())
@@ -470,7 +474,7 @@ function App() {
         return true
     }
 
-    const validateAiProposal = useCallback(async (candidateSource: string) => {
+    const validateAiProposal = useCallback(async (candidateSource: string, request = '') => {
         const revisionId = 0
 
         try {
@@ -491,7 +495,10 @@ function App() {
                 return [runtimeDiagnostic('DSL не опубликовал корневую модель.', revisionId)]
             }
 
-            disposeSolids(evaluated)
+            let mismatch: string | undefined
+            try { mismatch = checkRequestedGeometry(evaluated, request) }
+            finally { disposeSolids(evaluated) }
+            if (mismatch) return [runtimeDiagnostic(mismatch, revisionId)]
             return []
         } catch (error) {
             return [runtimeDiagnostic(
@@ -509,6 +516,13 @@ function App() {
                 theme={theme}
                 isLeftPanelOpen={isLeftPanelOpen}
                 isRightPanelOpen={isRightPanelOpen}
+                showTriangulation={showTriangulation}
+                showGrid={showGrid}
+                showAxes={showAxes}
+                onToggleGrid={() => setShowGrid((visible) => !visible)}
+                onToggleAxes={() => setShowAxes((visible) => !visible)}
+                canShowTriangulation={Boolean(mesh?.triangles.length)}
+                onToggleTriangulation={() => setShowTriangulation((visible) => !visible)}
                 onToggleTheme={() => {
                     setTheme((current) => current === 'dark' ? 'light' : 'dark')
                 }}
@@ -550,6 +564,9 @@ function App() {
                 )}
 
                 <Viewport mesh={mesh} status={status} theme={theme}
+                    showGrid={showGrid} showAxes={showAxes}
+                    showTriangulation={showTriangulation}
+                    onToggleTriangulation={() => setShowTriangulation((visible) => !visible)}
                     bodies={modelInfo.bodies} selection={selection} hovered={hovered}
                     onSelect={handleSelect} onHover={handleHover} />
 

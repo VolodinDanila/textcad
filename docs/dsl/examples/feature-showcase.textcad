@@ -1,0 +1,47 @@
+[textcad version=1 default-length=mm default-angle=deg]
+
+; Open enclosure: rounded vertical corners, inward shell and two mounting holes.
+[let corner [point [0mm 0mm]]]
+[let outline [sketch plane=XY
+  [profile [rectangle origin=corner width=30mm height=20mm]]
+]]
+[let blank [extrude outline length=12mm]]
+[let rounded [fillet blank edges=[edges blank type=line axis=Z] radius=2mm]]
+[let container [shell rounded faces=[faces rounded type=plane axis=Z extreme=max] thickness=1.5mm]]
+[let drilled [hole container origin=[6mm 10mm 0mm] radius=1.5mm through=true]]
+[let enclosure [hole drilled origin=[24mm 10mm 0mm] radius=1.5mm through=true]]
+[root enclosure label="Enclosure"]
+
+; Tapered adapter: two annular sections on independently placed working planes.
+[let upperPlane [plane base=XY origin=[48mm 10mm 18mm]]]
+[let lower [sketch plane=XY origin=[48mm 10mm 0mm]
+  [profile [circle center=[0mm 0mm] radius=9mm]]
+  [profile role=hole [circle center=[0mm 0mm] radius=3mm]]
+]]
+[let upper [sketch plane=upperPlane
+  [profile [circle center=[0mm 0mm] radius=5mm]]
+  [profile role=hole [circle center=[0mm 0mm] radius=3mm]]
+]]
+[let adapter [loft lower upper ruled=true]]
+[root adapter label="Loft adapter"]
+
+; A real single-start right-hand thread, cut from a cylindrical blank.
+[let shaftProfile [sketch plane=XY origin=[70mm 10mm 0mm]
+  [profile [circle center=[0mm 0mm] radius=4mm]]
+]]
+[let shaft [extrude shaftProfile length=12mm]]
+[let bolt [thread shaft origin=[70mm 10mm 0mm] radius=4mm pitch=1.5mm length=10mm depth=0.5mm]]
+[root bolt label="Threaded shaft"]
+
+; Elliptical plate with two linearly repeated polygonal cutouts.
+[let plateProfile [sketch plane=XY origin=[95mm 10mm 0mm]
+  [profile [ellipse center=[0mm 0mm] radius-x=10mm radius-y=7mm angle=20deg]]
+]]
+[let plate [extrude plateProfile length=2mm]]
+[let slotProfile [sketch plane=XY origin=[90mm 10mm -1mm]
+  [profile [polygon [-1mm -2mm] [1mm -2mm] [1mm 2mm] [-1mm 2mm]]]
+]]
+[let slot [extrude slotProfile length=4mm]]
+[let slots [pattern-linear slot axis=X spacing=10mm count=2]]
+[let perforated [cut plate slots]]
+[root perforated label="Elliptical plate"]

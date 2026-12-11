@@ -1,0 +1,47 @@
+[textcad version=1 default-length=mm default-angle=deg]
+
+[param keychainThickness 4mm]
+
+[let catKeychainProfile
+  [sketch plane=XY
+    ; Внешний контур морды с ушами
+    [profile role=outer
+      [line start=[-20mm -25mm] end=[20mm -25mm]]
+      [line start=[20mm -25mm] end=[35mm -10mm]]
+      [line start=[35mm -10mm] end=[30mm 15mm]]
+      [line start=[30mm 15mm] end=[25mm 35mm]]
+      [line start=[25mm 35mm] end=[12mm 20mm]]
+      [line start=[12mm 20mm] end=[-12mm 20mm]]
+      [line start=[-12mm 20mm] end=[-25mm 35mm]]
+      [line start=[-25mm 35mm] end=[-30mm 15mm]]
+      [line start=[-30mm 15mm] end=[-35mm -10mm]]
+      [line start=[-35mm -10mm] end=[-20mm -25mm]]
+    ]
+
+    ; Отверстие под кольцо
+    [profile role=hole
+      [circle center=[0mm 10mm] radius=3mm]
+    ]
+
+    ; Левый глаз
+    [profile role=hole
+      [circle center=[-13mm 0mm] radius=4mm]
+    ]
+
+    ; Правый глаз
+    [profile role=hole
+      [circle center=[13mm 0mm] radius=4mm]
+    ]
+
+    ; Нос
+    [profile role=hole
+      [circle center=[0mm -10mm] radius=2.5mm]
+    ]
+  ]
+]
+
+[let catKeychainBody
+  [extrude catKeychainProfile length=keychainThickness]
+]
+
+[root catKeychainBody label="Cat Keychain"]

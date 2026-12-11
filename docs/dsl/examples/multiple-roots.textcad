@@ -1,0 +1,18 @@
+; Three independent results, all visible at the same time.
+[textcad version=1 default-length=mm default-angle=deg]
+
+[let leftProfile [sketch plane=XY origin=[-35mm 0mm 0mm]
+  [profile [circle center=[0mm 0mm] radius=10mm]]
+]]
+[let rightProfile [sketch plane=XY origin=[35mm 0mm 0mm]
+  [profile [circle center=[0mm 0mm] radius=10mm]]
+]]
+[let upperProfile [sketch plane=XY origin=[0mm 0mm 15mm]
+  [profile [circle center=[0mm 0mm] radius=7mm]]
+]]
+[let leftBody [extrude leftProfile length=8mm]]
+[let rightBody [extrude rightProfile length=16mm]]
+[let upperBody [extrude upperProfile length=6mm]]
+[root leftBody label="Left"]
+[root rightBody label="Right"]
+[root upperBody label="Upper"]

@@ -24,6 +24,46 @@
 .viewport__canvas:focus { outline: none; }
 .viewport__canvas:focus-visible { box-shadow: inset 0 0 0 2px rgb(166 129 209 / 55%); }
 
+.viewport__display-controls {
+    position: absolute;
+    top: 12px;
+    right: 14px;
+    z-index: 2;
+}
+
+.viewport__triangulation-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 28px;
+    padding: 0;
+    border: 1px solid rgb(154 167 186 / 24%);
+    border-radius: 5px;
+    background: rgb(27 30 35 / 90%);
+    color: #b7c0ce;
+    cursor: pointer;
+}
+.viewport__triangulation-toggle:hover:not(:disabled) { background: #35303e; }
+.viewport__triangulation-toggle[aria-pressed="true"] {
+    border-color: #9c78c5;
+    background: #382b47;
+    color: #e0ccef;
+}
+.viewport__triangulation-toggle:focus-visible { outline: 2px solid #bda1e6; outline-offset: 2px; }
+.viewport__triangulation-toggle:disabled { opacity: 0.45; cursor: default; }
+.app-shell[data-theme="light"] .viewport__triangulation-toggle {
+    border-color: rgb(108 124 146 / 25%);
+    background: rgb(247 249 252 / 94%);
+    color: #586679;
+}
+.app-shell[data-theme="light"] .viewport__triangulation-toggle:hover:not(:disabled) { background: #eee7f6; }
+.app-shell[data-theme="light"] .viewport__triangulation-toggle[aria-pressed="true"] {
+    border-color: #aa86cf;
+    background: #ebe0f5;
+    color: #654180;
+}
+
 .viewport__hover-label,
 .viewport__selection {
     position: absolute;

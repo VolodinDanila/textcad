@@ -122,6 +122,21 @@
     color: #606671;
 }
 
+.app-header__menu-item-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.app-header__dropdown-item[aria-checked="true"] {
+    color: #e0ccef;
+    background: #382b47;
+}
+.app-shell[data-theme="light"] .app-header__dropdown-item[aria-checked="true"] {
+    color: #654180;
+    background: #ebe0f5;
+}
+
 .app-header__document {
     min-width: 0;
     display: flex;

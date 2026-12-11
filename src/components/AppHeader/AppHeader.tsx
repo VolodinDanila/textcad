@@ -9,7 +9,7 @@ type MenuDefinition = {
         id: string
         label: MessageKey
         shortcut?: string
-        action?: 'new' | 'open' | 'save' | 'saveAs' | 'history'
+        action?: 'new' | 'open' | 'save' | 'saveAs' | 'history' | 'triangulation' | 'grid' | 'axes'
     }>
 }
 
@@ -37,9 +37,9 @@ const menus: MenuDefinition[] = [
     {
         label: 'View',
         items: [
-            { id: 'fit-view', label: 'Fit view' },
-            { id: 'grid', label: 'Grid' },
-            { id: 'axes', label: 'Axes' },
+            { id: 'grid', label: 'Grid', action: 'grid' },
+            { id: 'model-mesh', label: 'Сетка модели', action: 'triangulation' },
+            { id: 'axes', label: 'Axes', action: 'axes' },
             { id: 'projection', label: 'Projection' },
         ],
     },
@@ -67,6 +67,13 @@ type AppHeaderProps = {
     theme: 'dark' | 'light'
     isLeftPanelOpen: boolean
     isRightPanelOpen: boolean
+    showTriangulation: boolean
+    showGrid: boolean
+    showAxes: boolean
+    onToggleGrid: () => void
+    onToggleAxes: () => void
+    canShowTriangulation: boolean
+    onToggleTriangulation: () => void
     onToggleTheme: () => void
     onToggleLeftPanel: () => void
     onToggleRightPanel: () => void
@@ -83,6 +90,13 @@ function AppHeader({
     theme,
     isLeftPanelOpen,
     isRightPanelOpen,
+    showTriangulation,
+    showGrid,
+    showAxes,
+    onToggleGrid,
+    onToggleAxes,
+    canShowTriangulation,
+    onToggleTriangulation,
     onToggleTheme,
     onToggleLeftPanel,
     onToggleRightPanel,
@@ -95,12 +109,15 @@ function AppHeader({
     const { locale, setLocale, t } = useLocale()
     const [openMenu, setOpenMenu] = useState<string | null>(null)
     const headerRef = useRef<HTMLElement>(null)
-    const documentActions = {
+    const menuActions = {
         new: onNewDocument,
         open: onOpenDocument,
         save: onSaveDocument,
         saveAs: onSaveDocumentAs,
         history: onOpenHistory,
+        triangulation: onToggleTriangulation,
+        grid: onToggleGrid,
+        axes: onToggleAxes,
     }
 
     useEffect(() => {
@@ -175,16 +192,23 @@ function AppHeader({
                                     >
                                         {menu.items.map((item) => {
                                             const action = item.action
-                                                ? documentActions[item.action]
+                                                ? menuActions[item.action]
                                                 : undefined
+                                            const isMeshToggle = item.action === 'triangulation'
+                                            const checked = item.action === 'grid' ? showGrid
+                                                : item.action === 'axes' ? showAxes
+                                                    : isMeshToggle ? showTriangulation : undefined
 
                                             return (
                                                 <button
                                                     className="app-header__dropdown-item"
                                                     type="button"
-                                                    role="menuitem"
-                                                    disabled={!action}
-                                                    title={action ? undefined : t('Пока недоступно')}
+                                                    role={checked !== undefined ? 'menuitemcheckbox' : 'menuitem'}
+                                                    aria-checked={checked}
+                                                    disabled={!action || (isMeshToggle && !canShowTriangulation)}
+                                                    title={isMeshToggle
+                                                        ? t(showTriangulation ? 'Скрыть сетку модели' : 'Показать сетку модели')
+                                                        : action ? undefined : t('Пока недоступно')}
                                                     key={item.id}
                                                     onClick={() => {
                                                         if (!action) return
@@ -192,13 +216,14 @@ function AppHeader({
                                                         void action()
                                                     }}
                                                 >
-                                                    <span>{t(item.label, { brand: t('brand') })}</span>
-                                                    <span
-                                                        className="app-header__placeholder"
-                                                        aria-hidden="true"
-                                                    >
-                                                        {item.shortcut ?? '—'}
+                                                    <span className="app-header__menu-item-label">
+                                                        {t(item.label, { brand: t('brand') })}
                                                     </span>
+                                                    {checked === undefined && (
+                                                        <span className="app-header__placeholder" aria-hidden="true">
+                                                            {item.shortcut ?? '—'}
+                                                        </span>
+                                                    )}
                                                 </button>
                                             )
                                         })}
