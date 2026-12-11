@@ -6,6 +6,8 @@ import RightPanel, { type PanelTab } from './components/RightPanel/RightPanel'
 import Viewport, { type ViewportStatus } from './components/Viewport/Viewport'
 import type { ProjectionMode } from './components/Viewport/cameraProjection'
 import { initCad } from './cad/initCad'
+import { CadExportError, createCadExport, type CadExportFormat } from './cad/exportCad'
+import { saveCadExport } from './files/cadExportFile'
 import { meshCadModels } from './cad/meshCadModel'
 import { revealTarget, sameTarget, type ModelTarget } from './cad/modelSelection'
 import {
@@ -166,6 +168,8 @@ function App() {
     const [evaluationRequest, setEvaluationRequest] = useState(0)
     const [diagnostics, setDiagnostics] = useState<Diagnostic[]>([])
     const [sourceState, setSourceState] = useState<SourceState>('building')
+    const [isExporting, setIsExporting] = useState(false)
+    const exportInProgressRef = useRef(false)
     const revisionRef = useRef(0)
     const fileHandleRef = useRef<TextCadFileHandle | null>(null)
     const source = documentSession.source
@@ -463,6 +467,37 @@ function App() {
         }
     }, [documentSession.source, handleSaveDocumentAs, checkpointHistory])
 
+    const handleExport = async (format: CadExportFormat) => {
+        if (sourceState !== 'synced' || !mesh?.triangles.length || exportInProgressRef.current) return
+        const snapshot = { ...sessionRef.current }
+        const previousStatus = status
+        const sameDocument = () => sessionRef.current.id === snapshot.id && sessionRef.current.source === snapshot.source
+        exportInProgressRef.current = true
+        setIsExporting(true)
+        setStatus({ level: 'INFO', text: `Экспорт ${format.toUpperCase()}…` })
+        try {
+            const name = await saveCadExport(snapshot.name === 'Без названия' ? 'model' : snapshot.name, format, async () => {
+                await initCad()
+                // Allow the busy state to paint before the synchronous CAD export.
+                await new Promise<void>((resolve) => window.setTimeout(resolve, 0))
+                return createCadExport(snapshot.source, format)
+            })
+            if (sameDocument()) setStatus(name
+                ? { level: 'INFO', text: `Экспортирован файл ${name}` }
+                : previousStatus)
+        } catch (error) {
+            if (sameDocument()) setStatus({
+                level: 'ERROR',
+                text: error instanceof CadExportError && error.diagnostic
+                    ? diagnosticMessage(error.diagnostic)
+                    : error instanceof CadExportError ? error.message : 'Не удалось экспортировать модель. Повторите попытку.',
+            })
+        } finally {
+            exportInProgressRef.current = false
+            setIsExporting(false)
+        }
+    }
+
     const handleRestoreVersion = async (version: HistoryVersion) => {
         const snapshot = { ...sessionRef.current }
         if (version.documentId !== snapshot.id || version.source === snapshot.source) return false
@@ -536,6 +571,9 @@ function App() {
                 onOpenDocument={handleOpenDocument}
                 onSaveDocument={handleSaveDocument}
                 onSaveDocumentAs={handleSaveDocumentAs}
+                canExport={sourceState === 'synced' && Boolean(mesh?.triangles.length)}
+                isExporting={isExporting}
+                onExport={handleExport}
                 onOpenHistory={() => { setIsRightPanelOpen(true); setPanelTab('history') }}
             />
 

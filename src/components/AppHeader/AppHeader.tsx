@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useLocale } from '../../i18n/localeContext'
 import type { MessageKey } from '../../i18n/messages'
 import type { ProjectionMode } from '../Viewport/cameraProjection'
+import type { CadExportFormat } from '../../cad/exportCad'
 import './AppHeader.css'
 
 type MenuDefinition = {
@@ -11,7 +12,7 @@ type MenuDefinition = {
         label: MessageKey
         shortcut?: string
         href?: string
-        action?: 'new' | 'open' | 'save' | 'saveAs' | 'history' | 'triangulation' | 'grid' | 'axes' | ProjectionMode
+        action?: 'new' | 'open' | 'save' | 'saveAs' | 'history' | 'triangulation' | 'grid' | 'axes' | 'exportStep' | 'exportStl' | ProjectionMode
     }>
 }
 
@@ -24,8 +25,8 @@ const menus: MenuDefinition[] = [
             { id: 'save', label: 'Save', shortcut: 'Ctrl+S', action: 'save' },
             { id: 'save-as', label: 'Save As…', shortcut: 'Ctrl+Shift+S', action: 'saveAs' },
             { id: 'history', label: 'История версий…', action: 'history' },
-            { id: 'import', label: 'Import…' },
-            { id: 'export', label: 'Export…' },
+            { id: 'export-step', label: 'Экспорт STEP…', action: 'exportStep' },
+            { id: 'export-stl', label: 'Экспорт STL…', action: 'exportStl' },
         ],
     },
     {
@@ -75,6 +76,9 @@ type AppHeaderProps = {
     onOpenDocument: () => void | Promise<void>
     onSaveDocument: () => void | Promise<void>
     onSaveDocumentAs: () => void | Promise<void>
+    canExport: boolean
+    isExporting: boolean
+    onExport: (format: CadExportFormat) => Promise<void>
     onOpenHistory: () => void
 }
 
@@ -100,6 +104,9 @@ function AppHeader({
     onOpenDocument,
     onSaveDocument,
     onSaveDocumentAs,
+    canExport,
+    isExporting,
+    onExport,
     onOpenHistory,
 }: AppHeaderProps) {
     const { locale, setLocale, t } = useLocale()
@@ -111,6 +118,8 @@ function AppHeader({
         save: onSaveDocument,
         saveAs: onSaveDocumentAs,
         history: onOpenHistory,
+        exportStep: () => onExport('step'),
+        exportStl: () => onExport('stl'),
         triangulation: onToggleTriangulation,
         grid: onToggleGrid,
         axes: onToggleAxes,
@@ -220,6 +229,7 @@ function AppHeader({
                                                 ? menuActions[item.action]
                                                 : undefined
                                             const isMeshToggle = item.action === 'triangulation'
+                                            const isExport = item.action === 'exportStep' || item.action === 'exportStl'
                                             const isProjection = item.action === 'perspective' || item.action === 'orthographic'
                                             const checked = item.action === 'grid' ? showGrid
                                                 : item.action === 'axes' ? showAxes
@@ -236,8 +246,12 @@ function AppHeader({
                                                         type="button"
                                                         role={isProjection ? 'menuitemradio' : checked !== undefined ? 'menuitemcheckbox' : 'menuitem'}
                                                         aria-checked={checked}
-                                                        disabled={!action || (isMeshToggle && !canShowTriangulation)}
-                                                        title={isMeshToggle
+                                                        disabled={!action || (isMeshToggle && !canShowTriangulation) || (isExport && (!canExport || isExporting))}
+                                                        title={isExport
+                                                            ? t(isExporting ? 'Экспорт модели…' : canExport
+                                                                ? 'Все опубликованные тела, размеры в миллиметрах'
+                                                                : 'Экспорт доступен после успешного построения текущего кода')
+                                                            : isMeshToggle
                                                             ? t(showTriangulation ? 'Скрыть сетку модели' : 'Показать сетку модели')
                                                             : action ? undefined : t('Пока недоступно')}
                                                         onClick={() => {
