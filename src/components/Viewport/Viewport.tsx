@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { createAdaptiveGrid } from './adaptiveGrid.ts'
+import { changeCameraProjection, fitCameraToSphere, resizeCamera, type ProjectionMode, type ViewportCamera } from './cameraProjection.ts'
 import { formatGridSpacing } from './gridScale.ts'
 import { useLocale } from '../../i18n/localeContext'
 import { countNoun } from '../../i18n/messages'
@@ -21,6 +22,7 @@ type ViewportProps = {
     mesh: CadMesh | null
     status: ViewportStatus
     theme: 'dark' | 'light'
+    projection: ProjectionMode
     showGrid: boolean
     showAxes: boolean
     showTriangulation: boolean
@@ -38,7 +40,7 @@ type CursorPosition = {
     z: number
 }
 
-function Viewport({ mesh, status, theme, showGrid, showAxes, showTriangulation, onToggleTriangulation, bodies, selection, hovered, onSelect, onHover }: ViewportProps) {
+function Viewport({ mesh, status, theme, projection, showGrid, showAxes, showTriangulation, onToggleTriangulation, bodies, selection, hovered, onSelect, onHover }: ViewportProps) {
     const { locale, t, number } = useLocale()
     const containerRef = useRef<HTMLDivElement>(null)
     const sceneRef = useRef<THREE.Scene | null>(null)
@@ -55,7 +57,8 @@ function Viewport({ mesh, status, theme, showGrid, showAxes, showTriangulation, 
     } | null>(null)
     const handlersRef = useRef({ onSelect, onHover })
     useLayoutEffect(() => { handlersRef.current = { onSelect, onHover } }, [onSelect, onHover])
-    const cameraRef = useRef<THREE.PerspectiveCamera | null>(null)
+    const cameraRef = useRef<ViewportCamera | null>(null)
+    const changeProjectionRef = useRef<((mode: ProjectionMode) => void) | null>(null)
     const controlsRef = useRef<OrbitControls | null>(null)
     const modelRadiusRef = useRef(40)
     const [gridStep, setGridStep] = useState<number | null>(null)
@@ -96,7 +99,7 @@ function Viewport({ mesh, status, theme, showGrid, showAxes, showTriangulation, 
         const width = Math.max(container.clientWidth, 1)
         const height = Math.max(container.clientHeight, 1)
 
-        const camera = new THREE.PerspectiveCamera(
+        let camera: ViewportCamera = new THREE.PerspectiveCamera(
             50,
             width / height,
             0.1,
@@ -130,7 +133,7 @@ function Viewport({ mesh, status, theme, showGrid, showAxes, showTriangulation, 
         directionalLight.position.set(50, -50, 100)
         scene.add(directionalLight)
 
-        const controls = new OrbitControls(
+        const controls = new OrbitControls<ViewportCamera>(
             camera,
             renderer.domElement,
         )
@@ -139,6 +142,15 @@ function Viewport({ mesh, status, theme, showGrid, showAxes, showTriangulation, 
         controls.target.set(0, 0, 0)
         controls.maxDistance = 1500
         controlsRef.current = controls
+        changeProjectionRef.current = (mode) => {
+            camera = changeCameraProjection(camera, mode, controls.target)
+            cameraRef.current = camera
+            controls.object = camera
+            // Orthographic zoom-out can require a larger orbit distance on return.
+            controls.maxDistance = Math.max(controls.maxDistance, camera.position.distanceTo(controls.target) * 5)
+            controls.update()
+            handleCameraChange()
+        }
 
         // Surface coordinates have priority. Otherwise, intersect the XY plane at Z = 0.
         const raycaster = new THREE.Raycaster()
@@ -246,8 +258,7 @@ function Viewport({ mesh, status, theme, showGrid, showAxes, showTriangulation, 
             const newWidth = Math.max(container.clientWidth, 1)
             const newHeight = Math.max(container.clientHeight, 1)
 
-            camera.aspect = newWidth / newHeight
-            camera.updateProjectionMatrix()
+            resizeCamera(camera, newWidth / newHeight)
 
             renderer.setSize(newWidth, newHeight)
         }
@@ -276,6 +287,7 @@ function Viewport({ mesh, status, theme, showGrid, showAxes, showTriangulation, 
 
             sceneRef.current = null
             cameraRef.current = null
+            changeProjectionRef.current = null
             controlsRef.current = null
 
             renderer.domElement.remove()
@@ -369,17 +381,8 @@ function Viewport({ mesh, status, theme, showGrid, showAxes, showTriangulation, 
         const sphere = geometry.boundingSphere
         if (camera && controls && sphere && sphere.radius > 0) {
             modelRadiusRef.current = sphere.radius
-            const verticalHalfFov = THREE.MathUtils.degToRad(camera.fov / 2)
-            const horizontalHalfFov = Math.atan(Math.tan(verticalHalfFov) * camera.aspect)
-            const distance = sphere.radius / Math.sin(Math.min(verticalHalfFov, horizontalHalfFov)) * 1.15
-            const direction = camera.position.clone().sub(controls.target).normalize()
-            if (direction.lengthSq() === 0) direction.set(1, -1, 0.75).normalize()
-            controls.target.copy(sphere.center)
-            camera.position.copy(sphere.center).addScaledVector(direction, distance)
-            camera.near = Math.max(0.01, sphere.radius / 1000)
-            camera.far = Math.max(1000, distance + sphere.radius * 20)
+            const distance = fitCameraToSphere(camera, controls.target, sphere)
             controls.maxDistance = Math.max(1500, distance * 5)
-            camera.updateProjectionMatrix()
             controls.update()
         }
 
@@ -400,6 +403,10 @@ function Viewport({ mesh, status, theme, showGrid, showAxes, showTriangulation, 
             }
         }
     }, [mesh, theme])
+
+    useEffect(() => {
+        changeProjectionRef.current?.(projection)
+    }, [projection, theme])
 
     useEffect(() => {
         const triangulation = triangulationRef.current

@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { gridSpacing, gridViewMetrics } from './gridScale.ts'
+import { cameraViewHeight, type ViewportCamera } from './cameraProjection.ts'
 
 type GridPalette = { grid: number; xAxis: number; yAxis: number; zAxis: number }
 
@@ -125,8 +126,8 @@ export function createAdaptiveGrid(palette: GridPalette) {
             floor.visible = showGrid || showAxes
             zAxis.visible = showAxes
         },
-        update(camera: THREE.PerspectiveCamera, target: THREE.Vector3, height: number, radius: number, time: number) {
-            const metrics = gridViewMetrics(camera.position.distanceTo(target), camera.fov, height, radius)
+        update(camera: ViewportCamera, target: THREE.Vector3, height: number, radius: number, time: number) {
+            const metrics = gridViewMetrics(camera.position.distanceTo(target), 50, height, radius, cameraViewHeight(camera, target))
             const next = gridSpacing(metrics.worldUnitsPerPixel, spacing)
             if (spacing !== next) {
                 uniforms.uPreviousSpacing.value = spacing ?? next

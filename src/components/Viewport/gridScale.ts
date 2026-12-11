@@ -11,9 +11,9 @@ export function gridSpacing(worldUnitsPerPixel: number, current?: number): numbe
     ))
 }
 
-export function gridViewMetrics(distance: number, fovDegrees: number, height: number, radius: number) {
-    const viewHeight = 2 * distance * Math.tan(fovDegrees * Math.PI / 360)
-    const extent = Math.max(distance * 16, radius * 12)
+export function gridViewMetrics(distance: number, fovDegrees: number, height: number, radius: number,
+    viewHeight = 2 * distance * Math.tan(fovDegrees * Math.PI / 360)) {
+    const extent = Math.max(distance * 16, radius * 12, viewHeight * 8)
     return {
         worldUnitsPerPixel: viewHeight / Math.max(height, 1),
         extent,

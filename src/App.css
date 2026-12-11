@@ -86,12 +86,10 @@
     color: #9299a5;
 }
 
-.app-shell[data-theme="light"] .app-header__theme-toggle,
 .app-shell[data-theme="light"] .app-header__panel-toggle {
     color: #656d79;
 }
 
-.app-shell[data-theme="light"] .app-header__theme-toggle:hover,
 .app-shell[data-theme="light"] .app-header__panel-toggle:hover,
 .app-shell[data-theme="light"] .app-header__panel-toggle[aria-pressed="true"] {
     color: #3d4450;

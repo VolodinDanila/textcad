@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLocale } from '../../i18n/localeContext'
 import type { MessageKey } from '../../i18n/messages'
+import type { ProjectionMode } from '../Viewport/cameraProjection'
 import './AppHeader.css'
 
 type MenuDefinition = {
@@ -9,7 +10,8 @@ type MenuDefinition = {
         id: string
         label: MessageKey
         shortcut?: string
-        action?: 'new' | 'open' | 'save' | 'saveAs' | 'history' | 'triangulation' | 'grid' | 'axes'
+        href?: string
+        action?: 'new' | 'open' | 'save' | 'saveAs' | 'history' | 'triangulation' | 'grid' | 'axes' | ProjectionMode
     }>
 }
 
@@ -27,36 +29,26 @@ const menus: MenuDefinition[] = [
         ],
     },
     {
-        label: 'Edit',
-        items: [
-            { id: 'undo', label: 'Undo' },
-            { id: 'redo', label: 'Redo' },
-            { id: 'preferences', label: 'Preferences…' },
-        ],
-    },
-    {
         label: 'View',
         items: [
             { id: 'grid', label: 'Grid', action: 'grid' },
             { id: 'model-mesh', label: 'Сетка модели', action: 'triangulation' },
             { id: 'axes', label: 'Axes', action: 'axes' },
-            { id: 'projection', label: 'Projection' },
+            { id: 'perspective', label: 'Перспективная', action: 'perspective' },
+            { id: 'orthographic', label: 'Ортографическая', action: 'orthographic' },
         ],
     },
     {
-        label: 'Tools',
-        items: [
-            { id: 'measure', label: 'Measure' },
-            { id: 'section', label: 'Section' },
-            { id: 'model-inspector', label: 'Model inspector' },
-        ],
+        label: 'Settings',
+        items: [],
     },
     {
         label: 'Help',
         items: [
-            { id: 'quick-start', label: 'Quick start' },
-            { id: 'shortcuts', label: 'Keyboard shortcuts' },
-            { id: 'about', label: 'About' },
+            { id: 'quick-start', label: 'Quick start', href: 'https://github.com/VolodinDanila/textcad#readme' },
+            { id: 'dsl', label: 'Справочник DSL', href: 'https://github.com/VolodinDanila/textcad/tree/master/docs/dsl' },
+            { id: 'github', label: 'Репозиторий на GitHub', href: 'https://github.com/VolodinDanila/textcad' },
+            { id: 'issues', label: 'Сообщить об ошибке', href: 'https://github.com/VolodinDanila/textcad/issues' },
         ],
     },
 ]
@@ -70,6 +62,8 @@ type AppHeaderProps = {
     showTriangulation: boolean
     showGrid: boolean
     showAxes: boolean
+    projection: ProjectionMode
+    onProjectionChange: (mode: ProjectionMode) => void
     onToggleGrid: () => void
     onToggleAxes: () => void
     canShowTriangulation: boolean
@@ -93,6 +87,8 @@ function AppHeader({
     showTriangulation,
     showGrid,
     showAxes,
+    projection,
+    onProjectionChange,
     onToggleGrid,
     onToggleAxes,
     canShowTriangulation,
@@ -118,6 +114,8 @@ function AppHeader({
         triangulation: onToggleTriangulation,
         grid: onToggleGrid,
         axes: onToggleAxes,
+        perspective: () => onProjectionChange('perspective'),
+        orthographic: () => onProjectionChange('orthographic'),
     }
 
     useEffect(() => {
@@ -175,7 +173,7 @@ function AppHeader({
                                 <button
                                     className="app-header__menu-trigger"
                                     type="button"
-                                    aria-haspopup="menu"
+                                    aria-haspopup={menu.label === 'Settings' ? 'dialog' : 'menu'}
                                     aria-expanded={isOpen}
                                     onClick={() => {
                                         setOpenMenu(isOpen ? null : menu.label)
@@ -187,44 +185,77 @@ function AppHeader({
                                 {isOpen && (
                                     <div
                                         className="app-header__dropdown"
-                                        role="menu"
+                                        role={menu.label === 'Settings' ? 'dialog' : 'menu'}
                                         aria-label={t(menu.label)}
                                     >
-                                        {menu.items.map((item) => {
+                                        {menu.label === 'Settings' ? (
+                                            <div className="app-header__settings">
+                                                <label className="app-header__setting">
+                                                    <span>{t('Тема интерфейса')}</span>
+                                                    <select value={theme} onChange={(event) => {
+                                                        if (event.target.value !== theme) onToggleTheme()
+                                                    }}>
+                                                        <option value="dark">{t('Тёмная тема')}</option>
+                                                        <option value="light">{t('Светлая тема')}</option>
+                                                    </select>
+                                                </label>
+                                                <label className="app-header__setting">
+                                                    <span>{t('Язык интерфейса')}</span>
+                                                    <select value={locale} onChange={(event) => setLocale(event.target.value === 'en' ? 'en' : 'ru')}>
+                                                        <option value="ru">Русский</option>
+                                                        <option value="en">English</option>
+                                                    </select>
+                                                </label>
+                                            </div>
+                                        ) : menu.items.map((item) => {
+                                            if (item.href) return (
+                                                <a className="app-header__dropdown-item" role="menuitem"
+                                                    key={item.id} href={item.href} target="_blank" rel="noopener noreferrer"
+                                                    onClick={() => setOpenMenu(null)}>
+                                                    <span>{t(item.label)}</span>
+                                                    <span className="app-header__external" aria-hidden="true">↗</span>
+                                                </a>
+                                            )
                                             const action = item.action
                                                 ? menuActions[item.action]
                                                 : undefined
                                             const isMeshToggle = item.action === 'triangulation'
+                                            const isProjection = item.action === 'perspective' || item.action === 'orthographic'
                                             const checked = item.action === 'grid' ? showGrid
                                                 : item.action === 'axes' ? showAxes
-                                                    : isMeshToggle ? showTriangulation : undefined
+                                                    : isMeshToggle ? showTriangulation
+                                                        : isProjection ? projection === item.action : undefined
 
                                             return (
-                                                <button
-                                                    className="app-header__dropdown-item"
-                                                    type="button"
-                                                    role={checked !== undefined ? 'menuitemcheckbox' : 'menuitem'}
-                                                    aria-checked={checked}
-                                                    disabled={!action || (isMeshToggle && !canShowTriangulation)}
-                                                    title={isMeshToggle
-                                                        ? t(showTriangulation ? 'Скрыть сетку модели' : 'Показать сетку модели')
-                                                        : action ? undefined : t('Пока недоступно')}
-                                                    key={item.id}
-                                                    onClick={() => {
-                                                        if (!action) return
-                                                        setOpenMenu(null)
-                                                        void action()
-                                                    }}
-                                                >
-                                                    <span className="app-header__menu-item-label">
-                                                        {t(item.label, { brand: t('brand') })}
-                                                    </span>
-                                                    {checked === undefined && (
-                                                        <span className="app-header__placeholder" aria-hidden="true">
-                                                            {item.shortcut ?? '—'}
-                                                        </span>
+                                                <div key={item.id}>
+                                                    {item.action === 'perspective' && (
+                                                        <div className="app-header__menu-heading">{t('Projection')}</div>
                                                     )}
-                                                </button>
+                                                    <button
+                                                        className="app-header__dropdown-item"
+                                                        type="button"
+                                                        role={isProjection ? 'menuitemradio' : checked !== undefined ? 'menuitemcheckbox' : 'menuitem'}
+                                                        aria-checked={checked}
+                                                        disabled={!action || (isMeshToggle && !canShowTriangulation)}
+                                                        title={isMeshToggle
+                                                            ? t(showTriangulation ? 'Скрыть сетку модели' : 'Показать сетку модели')
+                                                            : action ? undefined : t('Пока недоступно')}
+                                                        onClick={() => {
+                                                            if (!action) return
+                                                            setOpenMenu(null)
+                                                            void action()
+                                                        }}
+                                                    >
+                                                        <span className="app-header__menu-item-label">
+                                                            {t(item.label, { brand: t('brand') })}
+                                                        </span>
+                                                        {item.shortcut && (
+                                                            <span className="app-header__placeholder" aria-hidden="true">
+                                                                {item.shortcut}
+                                                            </span>
+                                                        )}
+                                                    </button>
+                                                </div>
                                             )
                                         })}
                                     </div>
@@ -250,24 +281,6 @@ function AppHeader({
             </div>
 
             <div className="app-header__right">
-                <select className="app-header__language" aria-label={t('Язык интерфейса')} title={t('Язык интерфейса')}
-                    value={locale} onChange={(event) => setLocale(event.target.value === 'en' ? 'en' : 'ru')}>
-                    <option value="ru">RU</option><option value="en">EN</option>
-                </select>
-                <button
-                    className="app-header__theme-toggle"
-                    type="button"
-                    aria-label={t(theme === 'light'
-                        ? 'Включить тёмную тему'
-                        : 'Включить светлую тему')}
-                    title={t(theme === 'light'
-                        ? 'Тёмная тема'
-                        : 'Светлая тема')}
-                    aria-pressed={theme === 'light'}
-                    onClick={onToggleTheme}
-                >
-                    {theme === 'light' ? '☾' : '☀'}
-                </button>
                 <button
                     className="app-header__panel-toggle"
                     type="button"

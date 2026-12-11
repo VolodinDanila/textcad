@@ -4,6 +4,7 @@ import LeftTree from './components/LeftTree/LeftTree'
 import PanelResizer from './components/PanelResizer/PanelResizer'
 import RightPanel, { type PanelTab } from './components/RightPanel/RightPanel'
 import Viewport, { type ViewportStatus } from './components/Viewport/Viewport'
+import type { ProjectionMode } from './components/Viewport/cameraProjection'
 import { initCad } from './cad/initCad'
 import { meshCadModels } from './cad/meshCadModel'
 import { revealTarget, sameTarget, type ModelTarget } from './cad/modelSelection'
@@ -135,6 +136,7 @@ function App() {
     const [showTriangulation, setShowTriangulation] = useState(false)
     const [showGrid, setShowGrid] = useState(true)
     const [showAxes, setShowAxes] = useState(true)
+    const [projection, setProjection] = useState<ProjectionMode>('perspective')
     const [selection, setSelection] = useState<ModelTarget | null>(null)
     const [hovered, setHovered] = useState<ModelTarget | null>(null)
     const [collapsedNodes, setCollapsedNodes] = useState<Set<string>>(() => new Set())
@@ -519,6 +521,8 @@ function App() {
                 showTriangulation={showTriangulation}
                 showGrid={showGrid}
                 showAxes={showAxes}
+                projection={projection}
+                onProjectionChange={setProjection}
                 onToggleGrid={() => setShowGrid((visible) => !visible)}
                 onToggleAxes={() => setShowAxes((visible) => !visible)}
                 canShowTriangulation={Boolean(mesh?.triangles.length)}
@@ -564,6 +568,7 @@ function App() {
                 )}
 
                 <Viewport mesh={mesh} status={status} theme={theme}
+                    projection={projection}
                     showGrid={showGrid} showAxes={showAxes}
                     showTriangulation={showTriangulation}
                     onToggleTriangulation={() => setShowTriangulation((visible) => !visible)}

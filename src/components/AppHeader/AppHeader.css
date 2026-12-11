@@ -81,7 +81,10 @@
     box-shadow: 0 12px 30px rgb(0 0 0 / 38%);
 }
 
+.app-header__menu:last-child .app-header__dropdown { left: auto; right: 0; }
+
 .app-header__dropdown-item {
+    box-sizing: border-box;
     width: 100%;
     height: 30px;
     display: flex;
@@ -96,6 +99,7 @@
     font: inherit;
     font-size: 12px;
     text-align: left;
+    text-decoration: none;
 }
 
 .app-header__dropdown-item:not(:disabled) {
@@ -121,6 +125,33 @@
 .app-header__placeholder {
     color: #606671;
 }
+
+.app-header__external { color: #9299a5; }
+
+.app-header__menu-heading {
+    margin: 5px 0 3px;
+    padding: 9px 10px 4px;
+    border-top: 1px solid #3a3f48;
+    color: #9299a5;
+    font-size: 11px;
+}
+
+.app-header__settings { display: grid; gap: 14px; padding: 9px; min-width: 220px; }
+.app-header__setting { display: grid; gap: 6px; color: #aeb3bc; font-size: 12px; }
+.app-header__setting select {
+    width: 100%;
+    padding: 7px 9px;
+    border: 1px solid #48404f;
+    border-radius: 4px;
+    color: #e0ccef;
+    background: #25202c;
+    font: inherit;
+    cursor: pointer;
+}
+.app-header__setting select:focus-visible { outline: 1px solid #bda1e6; outline-offset: 2px; }
+.app-shell[data-theme="light"] .app-header__setting { color: #596273; }
+.app-shell[data-theme="light"] .app-header__setting select { color: #654180; background: #f2ecf9; border-color: #ded0ed; }
+.app-shell[data-theme="light"] .app-header__menu-heading { color: #687281; border-color: #d7dce4; }
 
 .app-header__menu-item-label {
     display: flex;
@@ -167,20 +198,6 @@
     gap: 10px;
 }
 
-.app-header__language {
-    width: 51px;
-    height: 26px;
-    padding: 0 4px;
-    border: 1px solid #48404f;
-    border-radius: 4px;
-    color: #cdb8e6;
-    background: #25202c;
-    font: 600 10px/1 inherit;
-    cursor: pointer;
-}
-.app-header__language:focus-visible { outline: 1px solid #bda1e6; outline-offset: 2px; }
-.app-shell[data-theme="light"] .app-header__language { color: #795996; background: #f2ecf9; border-color: #ded0ed; }
-
 .app-header__panel-toggle {
     height: 26px;
     min-width: 34px;
@@ -193,34 +210,16 @@
     cursor: pointer;
 }
 
-.app-header__theme-toggle {
-    width: 28px;
-    height: 26px;
-    padding: 0;
-    border: 1px solid transparent;
-    border-radius: 4px;
-    color: #aab0ba;
-    background: transparent;
-    font: 15px/1 inherit;
-    cursor: pointer;
-}
-
-.app-header__theme-toggle:hover {
-    color: #e8eaf0;
-    background: #25282e;
-    border-color: #343941;
-}
-
-.app-header__theme-toggle:focus-visible {
-    outline: 1px solid #a98bd4;
-    outline-offset: 1px;
-}
-
 .app-header__panel-toggle:hover,
 .app-header__panel-toggle[aria-pressed="true"] {
     color: #e5e7eb;
     background: #25282e;
     border-color: #343941;
+}
+
+@media (max-width: 540px) {
+    .app-header__brand { display: none; }
+    .app-header__right { gap: 4px; }
 }
 
 .app-header__panel-toggle:focus-visible {
