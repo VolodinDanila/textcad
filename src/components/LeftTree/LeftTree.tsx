@@ -3,6 +3,7 @@ import type { EvaluatedSolidArtifact } from '../../dsl'
 import { useLocale } from '../../i18n/localeContext'
 import { countNoun } from '../../i18n/messages'
 import CadIcon, { type CadIconName } from './CadIcon'
+import VisibilityIcon from '../VisibilityIcon'
 import { relatedBodyNames, type ModelTarget } from '../../cad/modelSelection'
 import './LeftTree.css'
 
@@ -45,6 +46,8 @@ type LeftTreeProps = {
     selection: ModelTarget | null
     hovered: ModelTarget | null
     collapsedNodes: ReadonlySet<string>
+    visibleNodes: ReadonlySet<string>
+    onToggleVisibility: (id: string) => void
     onToggleNode: (node: string) => void
     onSelect: (target: ModelTarget | null) => void
     onHover: (target: ModelTarget | null) => void
@@ -60,6 +63,8 @@ function LeftTree({
     selection,
     hovered,
     collapsedNodes,
+    visibleNodes,
+    onToggleVisibility,
     onToggleNode,
     onSelect,
     onHover,
@@ -92,6 +97,8 @@ function LeftTree({
         const isExpanded = expandable ? !collapsedNodes.has(expandable) : undefined
         const isSelected = selection?.nodeId === id
         const isBody = id.startsWith('body:')
+        const hasVisibility = isBody || id.startsWith('sketch:')
+        const visible = visibleNodes.has(id)
         const bodyName = id.slice('body:'.length)
         const isRelated = isBody && !isSelected && relatedNames.has(bodyName)
         const isHovered = hovered?.nodeId === id || (isBody && hoveredNames.has(bodyName))
@@ -101,6 +108,7 @@ function LeftTree({
                 key={id}
                 ref={(element) => { if (element) rowRefs.current.set(id, element); else rowRefs.current.delete(id) }}
                 data-node-id={id}
+                data-hidden={hasVisibility && !visible || undefined}
                 className={`left-tree__row${isSelected ? ' left-tree__row--selected' : ''}${isRelated ? ' left-tree__row--related' : ''}${isHovered ? ' left-tree__row--hovered' : ''}`}
                 style={{ '--tree-depth': depth } as React.CSSProperties}
                 role="treeitem"
@@ -111,6 +119,7 @@ function LeftTree({
                 onPointerEnter={() => onHover({ nodeId: targetId })}
                 onPointerLeave={() => onHover(null)}
                 onKeyDown={(event) => {
+                    if (event.target !== event.currentTarget) return
                     if (event.key === 'Enter' || event.key === ' ') {
                         event.preventDefault()
                         onSelect({ nodeId: targetId })
@@ -140,6 +149,15 @@ function LeftTree({
 
                 <span className={`left-tree__icon left-tree__icon--${icon}`}><CadIcon name={icon} /></span>
                 <span className="left-tree__label" title={label}>{label}</span>
+                {hasVisibility && (
+                    <button className="left-tree__visibility" type="button"
+                        aria-label={t(visible ? 'Скрыть {name}' : 'Показать {name}', { name: id.slice(id.indexOf(':') + 1) })}
+                        title={t(visible ? 'Скрыть {name}' : 'Показать {name}', { name: id.slice(id.indexOf(':') + 1) })}
+                        aria-pressed={visible}
+                        onClick={(event) => { event.stopPropagation(); onToggleVisibility(id) }}>
+                        <VisibilityIcon visible={visible} />
+                    </button>
+                )}
             </div>
         )
     }

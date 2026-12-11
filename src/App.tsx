@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import AppHeader from './components/AppHeader/AppHeader'
 import LeftTree from './components/LeftTree/LeftTree'
 import PanelResizer from './components/PanelResizer/PanelResizer'
@@ -9,6 +9,8 @@ import { initCad } from './cad/initCad'
 import { CadExportError, createCadExport, type CadExportFormat } from './cad/exportCad'
 import { saveCadExport } from './files/cadExportFile'
 import { meshCadModels } from './cad/meshCadModel'
+import { meshCadSketches, type SketchLines } from './cad/meshCadSketches'
+import { reconcileVisibility, visibleSceneNodes } from './cad/modelVisibility'
 import { revealTarget, sameTarget, type ModelTarget } from './cad/modelSelection'
 import {
     analyzeTextCad,
@@ -135,6 +137,8 @@ function disposeSolids(result: EvaluationResult) {
 function App() {
     const { locale, t } = useLocale()
     const [mesh, setMesh] = useState<MeshData | null>(null)
+    const [sketchLines, setSketchLines] = useState<SketchLines[]>([])
+    const [visibility, setVisibility] = useState<Map<string, boolean>>(() => new Map())
     const [showTriangulation, setShowTriangulation] = useState(false)
     const [showGrid, setShowGrid] = useState(true)
     const [showAxes, setShowAxes] = useState(true)
@@ -194,6 +198,12 @@ function App() {
         level: 'INFO',
         text: 'Инициализация CAD-ядра...',
     })
+    const visibleNodes = useMemo(() => visibleSceneNodes(modelInfo.sketches, modelInfo.bodies, visibility), [modelInfo, visibility])
+    const handleToggleVisibility = (id: string) => {
+        setVisibility((current) => new Map(current).set(id, !visibleNodes.has(id)))
+        if (selection?.nodeId === id || (id.startsWith('body:') && selection?.nodeId === `feature:${id.slice(5)}`)) setSelection(null)
+        setHovered(null)
+    }
 
     useEffect(() => {
         localStorage.setItem('textcad-theme', theme)
@@ -264,8 +274,9 @@ function App() {
                     return
                 }
 
-                const root = evaluated.roots[0]
-                if (!root) {
+                const evaluatedSketches = evaluated.artifacts.filter((artifact) => artifact.kind === 'sketch')
+                const evaluatedBodies = evaluated.artifacts.filter((artifact) => artifact.kind === 'solid')
+                if (!evaluated.roots.length) {
                     showDiagnostics([
                         runtimeDiagnostic('DSL не опубликовал корневую модель.', revisionId),
                     ])
@@ -274,8 +285,10 @@ function App() {
                 }
 
                 let meshData: MeshData
+                let sketchData: SketchLines[]
                 try {
-                    meshData = meshCadModels(evaluated.roots)
+                    meshData = meshCadModels(evaluatedBodies)
+                    sketchData = meshCadSketches(evaluatedSketches)
                 } finally {
                     disposeSolids(evaluated)
                 }
@@ -298,6 +311,8 @@ function App() {
                 if (!isCurrentRevision()) return
 
                 setMesh(meshData)
+                setSketchLines(sketchData)
+                setVisibility((current) => reconcileVisibility(current, nextModelInfo.sketches, nextModelInfo.bodies))
                 setSelection(null)
                 setHovered(null)
                 setModelInfo(nextModelInfo)
@@ -343,6 +358,7 @@ function App() {
     ), [isDocumentDirty, t])
 
     const beginDocumentEvaluation = useCallback((message: string) => {
+        setVisibility(new Map())
         setSelection(null)
         setHovered(null)
         setDiagnostics([])
@@ -468,7 +484,7 @@ function App() {
     }, [documentSession.source, handleSaveDocumentAs, checkpointHistory])
 
     const handleExport = async (format: CadExportFormat) => {
-        if (sourceState !== 'synced' || !mesh?.triangles.length || exportInProgressRef.current) return
+        if (sourceState !== 'synced' || !modelInfo.bodies.some((body) => body.published) || exportInProgressRef.current) return
         const snapshot = { ...sessionRef.current }
         const previousStatus = status
         const sameDocument = () => sessionRef.current.id === snapshot.id && sessionRef.current.source === snapshot.source
@@ -571,7 +587,7 @@ function App() {
                 onOpenDocument={handleOpenDocument}
                 onSaveDocument={handleSaveDocument}
                 onSaveDocumentAs={handleSaveDocumentAs}
-                canExport={sourceState === 'synced' && Boolean(mesh?.triangles.length)}
+                canExport={sourceState === 'synced' && modelInfo.bodies.some((body) => body.published)}
                 isExporting={isExporting}
                 onExport={handleExport}
                 onOpenHistory={() => { setIsRightPanelOpen(true); setPanelTab('history') }}
@@ -588,6 +604,8 @@ function App() {
                         selection={selection}
                         hovered={hovered}
                         collapsedNodes={collapsedNodes}
+                        visibleNodes={visibleNodes}
+                        onToggleVisibility={handleToggleVisibility}
                         onToggleNode={handleToggleNode}
                         onSelect={handleSelect}
                         onHover={handleHover}
@@ -606,6 +624,7 @@ function App() {
                 )}
 
                 <Viewport mesh={mesh} status={status} theme={theme}
+                    sketches={sketchLines} visibleNodes={visibleNodes}
                     projection={projection}
                     showGrid={showGrid} showAxes={showAxes}
                     showTriangulation={showTriangulation}

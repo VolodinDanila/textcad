@@ -66,7 +66,7 @@
     height: 29px;
     display: flex;
     align-items: center;
-    min-width: max-content;
+    min-width: 0;
     padding: 0 10px 0 calc(8px + var(--tree-depth) * 17px);
     border-left: 2px solid transparent;
     color: #b8bec8;
@@ -141,10 +141,35 @@
 .app-shell[data-theme="light"] .left-tree__icon--link { color: #a28fae; }
 
 .left-tree__label {
+    min-width: 0;
+    flex: 1;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+
+.left-tree__row[data-hidden] .left-tree__label,
+.left-tree__row[data-hidden] .left-tree__icon { opacity: 0.45; }
+.left-tree__visibility {
+    display: grid;
+    place-items: center;
+    flex: 0 0 25px;
+    width: 25px;
+    height: 24px;
+    margin-left: 5px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    color: #777e8a;
+    background: transparent;
+    cursor: pointer;
+}
+.left-tree__visibility[aria-pressed="true"] { color: #ba9bd7; }
+.left-tree__visibility:hover { background: rgb(166 129 209 / 18%); color: #e0ccef; }
+.left-tree__visibility:focus-visible { outline: 1px solid #bda1e6; outline-offset: -1px; }
+.app-shell[data-theme="light"] .left-tree__visibility { color: #9b94a2; }
+.app-shell[data-theme="light"] .left-tree__visibility[aria-pressed="true"] { color: #8e6ba9; }
+.app-shell[data-theme="light"] .left-tree__visibility:hover { color: #654180; }
 
 .left-tree__footer {
     height: 28px;

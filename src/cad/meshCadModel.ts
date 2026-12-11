@@ -1,6 +1,6 @@
 export type MeshRange = { start: number; count: number }
 export type MeshFace = MeshRange & { faceIndex: number }
-export type MeshBody = MeshRange & { name: string; faces: MeshFace[] }
+export type MeshBody = MeshRange & { name: string; faces: MeshFace[]; solidCount?: number }
 
 export function meshCadModel(model: {
     mesh: (options?: {
@@ -46,6 +46,7 @@ export function meshCadModels(models: ReadonlyArray<{
         for (const index of mesh.triangles) triangles.push(index + vertexOffset)
         bodies.push({
             name: model.name,
+            solidCount: model.solidCount,
             start,
             count: mesh.triangles.length,
             faces: mesh.faces.map((face) => ({ ...face, start: face.start + start }))

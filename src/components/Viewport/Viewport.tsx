@@ -2,14 +2,18 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { createAdaptiveGrid } from './adaptiveGrid.ts'
-import { changeCameraProjection, fitCameraToSphere, resizeCamera, type ProjectionMode, type ViewportCamera } from './cameraProjection.ts'
+import { cameraViewHeight, changeCameraProjection, fitCameraToSphere, resizeCamera, type ProjectionMode, type ViewportCamera } from './cameraProjection.ts'
 import { formatGridSpacing } from './gridScale.ts'
 import { useLocale } from '../../i18n/localeContext'
 import { countNoun } from '../../i18n/messages'
 import { localizeStatus } from '../../i18n/diagnostics'
 import type { CadMesh } from '../../cad/meshCadModel'
-import { createSelectionGesture, meshTarget, sameTarget, selectionRanges, type ModelBodyInfo, type ModelTarget } from '../../cad/modelSelection'
+import { createSelectionGesture, meshTarget, sameTarget, type ModelBodyInfo, type ModelTarget } from '../../cad/modelSelection'
+import type { SketchLines } from '../../cad/meshCadSketches'
+import { applyBodyVisibility, visibleBodyRanges, visibleSelectionRanges } from '../../cad/modelVisibility'
 import { createModelHighlight } from './modelHighlight'
+import { createSketchDisplay } from './sketchDisplay'
+import { sceneBoundingSphere } from './sceneBounds'
 import WireframeIcon from '../WireframeIcon'
 import './Viewport.css'
 
@@ -20,6 +24,8 @@ export type ViewportStatus = {
 
 type ViewportProps = {
     mesh: CadMesh | null
+    sketches: SketchLines[]
+    visibleNodes: ReadonlySet<string>
     status: ViewportStatus
     theme: 'dark' | 'light'
     projection: ProjectionMode
@@ -40,12 +46,14 @@ type CursorPosition = {
     z: number
 }
 
-function Viewport({ mesh, status, theme, projection, showGrid, showAxes, showTriangulation, onToggleTriangulation, bodies, selection, hovered, onSelect, onHover }: ViewportProps) {
+function Viewport({ mesh, sketches, visibleNodes, status, theme, projection, showGrid, showAxes, showTriangulation, onToggleTriangulation, bodies, selection, hovered, onSelect, onHover }: ViewportProps) {
     const { locale, t, number } = useLocale()
     const containerRef = useRef<HTMLDivElement>(null)
     const sceneRef = useRef<THREE.Scene | null>(null)
     const gridRef = useRef<ReturnType<typeof createAdaptiveGrid> | null>(null)
     const modelRef = useRef<THREE.Mesh | null>(null)
+    const sketchDisplaysRef = useRef<ReturnType<typeof createSketchDisplay>[]>([])
+    const visibleNodesRef = useRef(visibleNodes)
     const triangulationRef = useRef<{
         overlay: THREE.Mesh
         surface: THREE.MeshStandardMaterial
@@ -56,7 +64,10 @@ function Viewport({ mesh, status, theme, projection, showGrid, showAxes, showTri
         hovered: ReturnType<typeof createModelHighlight>
     } | null>(null)
     const handlersRef = useRef({ onSelect, onHover })
-    useLayoutEffect(() => { handlersRef.current = { onSelect, onHover } }, [onSelect, onHover])
+    useLayoutEffect(() => {
+        handlersRef.current = { onSelect, onHover }
+        visibleNodesRef.current = visibleNodes
+    }, [onSelect, onHover, visibleNodes])
     const cameraRef = useRef<ViewportCamera | null>(null)
     const changeProjectionRef = useRef<((mode: ProjectionMode) => void) | null>(null)
     const controlsRef = useRef<OrbitControls | null>(null)
@@ -64,7 +75,7 @@ function Viewport({ mesh, status, theme, projection, showGrid, showAxes, showTri
     const [gridStep, setGridStep] = useState<number | null>(null)
     const [cursorPosition, setCursorPosition] = useState<CursorPosition | null>(null)
 
-    const bodyCount = mesh?.bodyCount ?? 0
+    const bodyCount = mesh ? visibleBodyRanges(mesh, visibleNodes).reduce((count, body) => count + (body.solidCount ?? 1), 0) : 0
     const statusText = localizeStatus(status.text, locale)
 
     useEffect(() => {
@@ -175,12 +186,17 @@ function Viewport({ mesh, status, theme, projection, showGrid, showAxes, showTri
             raycaster.setFromCamera(pointer, camera)
 
             const model = modelRef.current
-            const hit = model
+            const bodyHit = model?.visible
                 ? raycaster.intersectObject(model, false)[0]
                 : undefined
+            raycaster.params.Line.threshold = cameraViewHeight(camera, controls.target) / rect.height * 5
+            const sketchHit = raycaster.intersectObjects(sketchDisplaysRef.current
+                .filter(({ lines }) => lines.visible && visibleNodesRef.current.has(String(lines.userData.nodeId)))
+                .map(({ lines }) => lines), false)[0]
+            if (sketchHit) return { hit: sketchHit, target: { nodeId: String(sketchHit.object.userData.nodeId) } }
 
-            return { hit, target: hit && renderedMeshRef.current
-                ? meshTarget(renderedMeshRef.current, hit.faceIndex ?? undefined) : null }
+            return { hit: bodyHit, target: bodyHit && renderedMeshRef.current
+                ? meshTarget(renderedMeshRef.current, bodyHit.faceIndex ?? undefined) : null }
         }
 
         const updatePointer = (event: PointerEvent) => {
@@ -341,7 +357,7 @@ function Viewport({ mesh, status, theme, projection, showGrid, showAxes, showTri
 
         const model = new THREE.Mesh(
             geometry,
-            material,
+            [material],
         )
 
         // Draw the existing triangle indices; no CAD rebuild or second tessellation.
@@ -352,7 +368,7 @@ function Viewport({ mesh, status, theme, projection, showGrid, showAxes, showTri
             opacity: 0.65,
             depthWrite: false,
         })
-        const triangulation = new THREE.Mesh(geometry, triangulationMaterial)
+        const triangulation = new THREE.Mesh(geometry, [triangulationMaterial])
         triangulation.visible = false
         triangulation.renderOrder = 3
         model.add(triangulation)
@@ -366,7 +382,6 @@ function Viewport({ mesh, status, theme, projection, showGrid, showAxes, showTri
 
         scene.add(model)
 
-        // Fit all published geometry, including large rotors and offset bodies.
         geometry.computeBoundingSphere()
         geometry.computeBoundingBox()
         const highlights = {
@@ -376,16 +391,6 @@ function Viewport({ mesh, status, theme, projection, showGrid, showAxes, showTri
         highlights.hovered.mesh.renderOrder = 2
         highlightsRef.current = highlights
         scene.add(highlights.selected.mesh, highlights.hovered.mesh)
-        const camera = cameraRef.current
-        const controls = controlsRef.current
-        const sphere = geometry.boundingSphere
-        if (camera && controls && sphere && sphere.radius > 0) {
-            modelRadiusRef.current = sphere.radius
-            const distance = fitCameraToSphere(camera, controls.target, sphere)
-            controls.maxDistance = Math.max(1500, distance * 5)
-            controls.update()
-        }
-
         return () => {
             scene.remove(model)
             scene.remove(highlights.selected.mesh, highlights.hovered.mesh)
@@ -405,6 +410,39 @@ function Viewport({ mesh, status, theme, projection, showGrid, showAxes, showTri
     }, [mesh, theme])
 
     useEffect(() => {
+        const scene = sceneRef.current
+        if (!scene) return
+        const displays = sketches.map((sketch) => createSketchDisplay(sketch, theme))
+        sketchDisplaysRef.current = displays
+        for (const display of displays) scene.add(display.lines)
+        return () => {
+            for (const display of displays) { scene.remove(display.lines); display.dispose() }
+            sketchDisplaysRef.current = []
+        }
+    }, [sketches, theme])
+
+    useEffect(() => {
+        const model = modelRef.current
+        if (model && mesh) applyBodyVisibility(model, mesh, visibleNodes)
+        const sphere = sceneBoundingSphere(mesh, sketches, visibleNodes)
+        if (sphere) modelRadiusRef.current = sphere.radius
+    }, [mesh, sketches, visibleNodes, theme])
+
+    // Fit only when geometry changes. An eye toggle never resets pan, orbit or zoom.
+    useEffect(() => {
+        const camera = cameraRef.current
+        const controls = controlsRef.current
+        const sphere = sceneBoundingSphere(mesh, sketches, visibleNodesRef.current)
+            ?? sceneBoundingSphere(mesh, sketches, new Set(sketches.map(({ name }) => `sketch:${name}`)))
+        if (camera && controls && sphere && sphere.radius > 0) {
+            modelRadiusRef.current = sphere.radius
+            const distance = fitCameraToSphere(camera, controls.target, sphere)
+            controls.maxDistance = Math.max(1500, distance * 5)
+            controls.update()
+        }
+    }, [mesh, sketches, theme])
+
+    useEffect(() => {
         changeProjectionRef.current?.(projection)
     }, [projection, theme])
 
@@ -418,9 +456,13 @@ function Viewport({ mesh, status, theme, projection, showGrid, showAxes, showTri
     useEffect(() => {
         const highlights = highlightsRef.current
         if (!mesh || !highlights) return
-        highlights.selected.setRanges(selectionRanges(mesh, selection, bodies), selection?.faceIndex !== undefined ? 0.7 : 0.48)
-        highlights.hovered.setRanges(sameTarget(selection, hovered) ? [] : selectionRanges(mesh, hovered, bodies))
-    }, [mesh, theme, bodies, selection, hovered])
+        highlights.selected.setRanges(visibleSelectionRanges(mesh, selection, bodies, visibleNodes), selection?.faceIndex !== undefined ? 0.7 : 0.48)
+        highlights.hovered.setRanges(sameTarget(selection, hovered) ? [] : visibleSelectionRanges(mesh, hovered, bodies, visibleNodes))
+        for (const display of sketchDisplaysRef.current) {
+            const id = String(display.lines.userData.nodeId)
+            display.update(visibleNodes.has(id), selection?.nodeId === id || selection?.nodeId === 'sketches' || selection?.nodeId === 'document', hovered?.nodeId === id)
+        }
+    }, [mesh, sketches, theme, bodies, selection, hovered, visibleNodes])
 
     const targetLabel = (target: ModelTarget) => {
         const name = target.nodeId.includes(':') ? target.nodeId.slice(target.nodeId.indexOf(':') + 1) : t('Model')
@@ -429,10 +471,10 @@ function Viewport({ mesh, status, theme, projection, showGrid, showAxes, showTri
         if (target.nodeId.startsWith('feature:')) return t('Операция: {name}', { name })
         return name
     }
-    const hasVisibleSelection = mesh && selectionRanges(mesh, selection, bodies).length > 0
-    const relatedSelection = selection && (selection.nodeId.startsWith('sketch:')
-        || selection.nodeId.startsWith('feature:')
-        || (selection.nodeId.startsWith('body:') && !bodies.some((body) => body.published && selection.nodeId === `body:${body.name}`)))
+    const selectedSketch = selection?.nodeId.startsWith('sketch:')
+    const hasVisibleSelection = selectedSketch ? visibleNodes.has(selection?.nodeId ?? '')
+        : mesh && visibleSelectionRanges(mesh, selection, bodies, visibleNodes).length > 0
+    const relatedSelection = selection?.nodeId.startsWith('feature:') && !visibleNodes.has(`body:${selection.nodeId.slice(8)}`)
 
     return (
         <div className="viewport">
@@ -459,8 +501,9 @@ function Viewport({ mesh, status, theme, projection, showGrid, showAxes, showTri
                 <div className="viewport__selection" role="status" aria-label={t('Выбранная геометрия')}>
                     <span className="viewport__selection-text">
                         <strong>{t('Выбрано: {name}', { name: targetLabel(selection) })}</strong>
+                        {selectedSketch && hasVisibleSelection && <span>{t('Контур эскиза')}</span>}
                         {(!hasVisibleSelection || relatedSelection) && (
-                            <span>{t(hasVisibleSelection ? 'Подсвечены связанные результаты' : 'Нет в опубликованной геометрии')}</span>
+                            <span>{t(hasVisibleSelection ? 'Подсвечены связанные результаты' : 'Объект скрыт')}</span>
                         )}
                     </span>
                     <button type="button" aria-label={t('Снять выделение')} title={t('Снять выделение (Esc)')}
